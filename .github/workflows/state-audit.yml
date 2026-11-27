@@ -1,0 +1,80 @@
+name: Read-only pipeline state and cost audit
+
+# Read-only: storage inventory, scheduled runs, alerts, recorded costs and one
+# short serverless notebook reading Silver, Gold and system billing tables.
+# The report is encrypted for the requester before it reaches the public log.
+on:
+  push:
+    branches: [claude/gallant-brahmagupta-p2hg55]
+    paths:
+      - '.github/workflows/state-audit.yml'
+      - 'scripts/state_audit.py'
+      - 'scripts/state_audit_notebook.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weather-state-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: dev
+    env:
+      PROJECT: ${{ secrets.TF_VAR_PROJECT_NAME }}
+      ENVIRONMENT: ${{ secrets.TF_VAR_ENVIRONMENT }}
+      ACCOUNT: ${{ secrets.TF_VAR_STORAGE_ACCOUNT_NAME }}
+      AUDIT_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
+      STATE_AUDIT_OUT: ${{ runner.temp }}/state-audit.json
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install storage SDKs
+        run: python -m pip install --quiet 'azure-storage-blob>=12.19,<13' 'azure-storage-queue>=12.9,<13'
+      - name: Collect the read-only state report
+        run: python -I scripts/state_audit.py
+      - name: Encrypt the report for the requester and print it
+        if: always()
+        env:
+          AUDIT_PUBLIC_KEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAmkxbcp5JzLL2z6Pichl8
+            Un2/93Zr2IV6WgWqBiTU2cS40YcVx9LvCFCzG1d2U8gj3z9DQQOPcBuYxSwPfIvd
+            Zi/RAvcuCokkzpTCndY2HUNJhuyi6MEuFOZZxds9/ZjJxlv1+BPEsa4B6M9Jy2et
+            TUf2pzFL/eAXs6w1HBt9lZxgU7FSixZl77RB/IdKeH0jcb2mXfUy3KDriGRqn1pZ
+            jbi95ZvSm8zqtlg/wPzKVv0wByzGhrUzkG1M2/MlDJWGn40qjNQ/qhXYqIlUSW9N
+            sY+OSF9h/+oIcHvObgHdt88miQEB55qL6jqQOJE9KZqr+KnIaWLu/YU6ttt4KFUw
+            +l/ervUSwYPww77fARGC1cZgtqeTpKhfRoXws4ppVFpm5N3yzZzPFAAMRRiAOrfn
+            LoO2LBT65j0puY5o6avpp+0i1AY4aaRyS1XPx4JOTug/0PqVUI/PkfZaQnbdOrDP
+            v+LcbBvS2p7DrF+dFIrfoBfTQb0CMF8NMyoWOijFE6dSBX6tbc3399xE872CyibJ
+            dG0f8pBGc+c6KrkyRlfex+nrNYNGECvrNdRey5X2gWiyLBHUjk7I2En+JuhpFILt
+            FLNC9yXLO5a4dWpUIwZv6LzjTKRorYTW1qlG6D8N47lXXnfjAoKzoYYE9s8SFoAC
+            JnDHU1Ch0+IuyeiE7Q+Wga8CAwEAAQ==
+            -----END PUBLIC KEY-----
+        run: |
+          set -euo pipefail
+          test -s "$STATE_AUDIT_OUT" || { echo "no report"; exit 1; }
+          work="$RUNNER_TEMP/enc"; mkdir -p "$work"; umask 077
+          printf '%s\n' "$AUDIT_PUBLIC_KEY" > "$work/pub.pem"
+          gzip -9 -c "$STATE_AUDIT_OUT" > "$work/report.gz"
+          openssl rand -hex 32 > "$work/key.txt"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in "$work/report.gz" -out "$work/report.enc" -pass "file:$work/key.txt"
+          openssl pkeyutl -encrypt -pubin -inkey "$work/pub.pem" -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256 -in "$work/key.txt" -out "$work/key.enc"
+          # Hex only: masked secrets cannot alter the printed ciphertext.
+          echo "STATE_AUDIT_SHA256 $(sha256sum "$work/report.enc" | cut -c1-64)"
+          echo "STATE_AUDIT_KEY $(python3 -c 'import sys; print(open(sys.argv[1], "rb").read().hex())' "$work/key.enc")"
+          python3 -c 'import sys; print(open(sys.argv[1], "rb").read().hex())' "$work/report.enc" | fold -w 2000 | sed 's/^/STATE_AUDIT_DATA /'
+          echo "STATE_AUDIT_END"
+          rm -rf "$work" "$STATE_AUDIT_OUT"
