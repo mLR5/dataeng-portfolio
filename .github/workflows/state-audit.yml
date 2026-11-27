@@ -29,7 +29,7 @@ jobs:
       ENVIRONMENT: ${{ secrets.TF_VAR_ENVIRONMENT }}
       ACCOUNT: ${{ secrets.TF_VAR_STORAGE_ACCOUNT_NAME }}
       AUDIT_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
-      STATE_AUDIT_OUT: ${{ runner.temp }}/state-audit.json
+      STATE_AUDIT_OUT: /tmp/state-audit/report.json
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,7 +43,7 @@ jobs:
       - name: Install storage SDKs
         run: python -m pip install --quiet 'azure-storage-blob>=12.19,<13' 'azure-storage-queue>=12.9,<13'
       - name: Collect the read-only state report
-        run: python -I scripts/state_audit.py
+        run: mkdir -p -m 700 /tmp/state-audit && python -I scripts/state_audit.py
       - name: Encrypt the report for the requester and print it
         if: always()
         env:
