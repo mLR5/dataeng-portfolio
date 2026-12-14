@@ -430,6 +430,40 @@ def databricks_notebook(ctx):
             pass
 
 
+# --- Public retail prices (no authentication, no subscription data) ------------------------
+PRICE_REGION = "francecentral"
+STORAGE_METERS = [f"Hot {r} {op}" for r in ("LRS", "GRS", "RA-GRS") for op in (
+    "Data Stored", "Read Operations", "Write Operations", "Iterative Read Operations",
+    "Iterative Write Operations", "Other Operations")] + ["Geo-Replication v2 Data Transfer"]
+PRICE_QUERIES = {
+    "databricks": f"serviceName eq 'Azure Databricks' and armRegionName eq '{PRICE_REGION}'",
+    "storage": f"serviceName eq 'Storage' and armRegionName eq '{PRICE_REGION}' and ("
+               + " or ".join(f"meterName eq '{m}'" for m in STORAGE_METERS) + ")",
+    "monitor_alerts": "serviceName eq 'Azure Monitor' and (contains(meterName, 'Alert') or "
+                      "contains(meterName, 'Notification') or contains(meterName, 'Email') or "
+                      "contains(meterName, 'SMS') or contains(meterName, 'Push'))",
+    "log_analytics": f"serviceName eq 'Log Analytics' and armRegionName eq '{PRICE_REGION}'",
+    "functions": f"serviceName eq 'Functions' and armRegionName eq '{PRICE_REGION}'",
+}
+
+
+def retail_prices(_ctx):
+    result = {}
+    for name, flt in PRICE_QUERIES.items():
+        url = ("https://prices.azure.com/api/retail/prices?currencyCode=CAD&$filter="
+               + urllib.parse.quote(flt, safe="',()"))
+        items, pages = [], 0
+        while url and pages < 15:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                data = json.loads(response.read())
+            items += [{k: i.get(k) for k in ("productName", "skuName", "meterName", "armRegionName", "unitPrice",
+                                             "unitOfMeasure", "type", "tierMinimumUnits", "effectiveStartDate")}
+                      for i in data.get("Items", []) if i.get("type") == "Consumption"]
+            url, pages = data.get("NextPageLink"), pages + 1
+        result[name] = {"items": items, "complete": url is None}
+    return result
+
+
 def main():
     project, environment, account = (os.environ.get(k, "") for k in ("PROJECT", "ENVIRONMENT", "ACCOUNT"))
     if not all(re.fullmatch(r"[A-Za-z0-9_-]+", v) for v in (project, environment, account)):
@@ -452,10 +486,13 @@ def main():
     section(report, "app_insights", app_insights, ctx)
     section(report, "alerts", alerts, ctx)
     section(report, "costs", costs, ctx)
+    section(report, "retail_prices", retail_prices, ctx)
     try:
         ctx["dbx"] = cloud.Databricks(project, environment)
         section(report, "databricks_jobs", databricks_jobs, ctx)
-        section(report, "databricks_tables_and_billing", databricks_notebook, ctx)
+        # The notebook consumes serverless DBU; the API calls above do not.
+        if os.environ.get("STATE_AUDIT_NOTEBOOK", "1") != "0":
+            section(report, "databricks_tables_and_billing", databricks_notebook, ctx)
     except Exception as error:  # noqa: BLE001
         report["databricks"] = failure(error)
     OUT.write_text(json.dumps(report, default=str, sort_keys=True))

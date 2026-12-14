@@ -30,6 +30,8 @@ jobs:
       ACCOUNT: ${{ secrets.TF_VAR_STORAGE_ACCOUNT_NAME }}
       AUDIT_TAG: ${{ github.run_id }}-${{ github.run_attempt }}
       STATE_AUDIT_OUT: /tmp/state-audit/report.json
+      # Costs come from Cost Management: no notebook, so no serverless DBU for this audit.
+      STATE_AUDIT_NOTEBOOK: '0'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,18 +51,18 @@ jobs:
         env:
           AUDIT_PUBLIC_KEY: |
             -----BEGIN PUBLIC KEY-----
-            MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEAmkxbcp5JzLL2z6Pichl8
-            Un2/93Zr2IV6WgWqBiTU2cS40YcVx9LvCFCzG1d2U8gj3z9DQQOPcBuYxSwPfIvd
-            Zi/RAvcuCokkzpTCndY2HUNJhuyi6MEuFOZZxds9/ZjJxlv1+BPEsa4B6M9Jy2et
-            TUf2pzFL/eAXs6w1HBt9lZxgU7FSixZl77RB/IdKeH0jcb2mXfUy3KDriGRqn1pZ
-            jbi95ZvSm8zqtlg/wPzKVv0wByzGhrUzkG1M2/MlDJWGn40qjNQ/qhXYqIlUSW9N
-            sY+OSF9h/+oIcHvObgHdt88miQEB55qL6jqQOJE9KZqr+KnIaWLu/YU6ttt4KFUw
-            +l/ervUSwYPww77fARGC1cZgtqeTpKhfRoXws4ppVFpm5N3yzZzPFAAMRRiAOrfn
-            LoO2LBT65j0puY5o6avpp+0i1AY4aaRyS1XPx4JOTug/0PqVUI/PkfZaQnbdOrDP
-            v+LcbBvS2p7DrF+dFIrfoBfTQb0CMF8NMyoWOijFE6dSBX6tbc3399xE872CyibJ
-            dG0f8pBGc+c6KrkyRlfex+nrNYNGECvrNdRey5X2gWiyLBHUjk7I2En+JuhpFILt
-            FLNC9yXLO5a4dWpUIwZv6LzjTKRorYTW1qlG6D8N47lXXnfjAoKzoYYE9s8SFoAC
-            JnDHU1Ch0+IuyeiE7Q+Wga8CAwEAAQ==
+            MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEArWeSGbRSEgFh+x53HQbg
+            4V7eTDqhL0MvQgoRBazYHHtgm3HiGy4AWtdsD8WIQodpCpOIRGezuT6PlrKxklKq
+            bReBNg/hRWsF2a8flvh8tjLnGAm1ftNKka5/kmn0D1da9+OIx3wwh+GkYme2+vxD
+            aHkFUWvMe5jb4GPQIo7JHZcZB3AvGwAlOuiK09bMxIe5C9rY44znrva65JbDWc/o
+            wkraaCRK5gtHMvt4ZnZjRrxQiEHuS3L4ZX5+bmgtw5JAH9eM3ZZOaNl4yapGRSvm
+            rM5nGJ1QfLCPZqxoEHsCVONuK1jDTpZhKY1RItLbjI1lzmOZ6bat33aU2ZGiAVBN
+            pRzNGMuNBNAjKc+6Qs4GMxPV/bomhtNjKhDAJZTsxHw02SuU5rLLh4oJMV7VTN0l
+            Qq+yYyNzE+/kAlJeBbjOHLdAed65KEaiCzGKlRXSuSOlCEnZ3KoYzSx4iXlsz+Oz
+            sYBajGE7BVJjwTyjLBCLE8kYw8Ii9kWvDnHTpEJYIm3+nZnmWWtfALMtpYQll36T
+            S934Ilqcnn+FP3vaUOygNwYqbcrmX4ngVb26fRLoXpaZmeK4nnjWSJ0SGDkiQpEz
+            COIpdenOaYhWxd8ueTd8xQX+G0rhlJR3w8Xa5SSsw44I9mFSf3Xkp7LHErp+9etz
+            gYdYvurukd/+dPmG4L6DPicCAwEAAQ==
             -----END PUBLIC KEY-----
         run: |
           set -euo pipefail
