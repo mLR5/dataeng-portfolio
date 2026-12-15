@@ -1,0 +1,67 @@
+name: Read-only state check (job runs, freshness, costs)
+
+on:
+  push:
+    branches: [validation/state-check-20261214]
+    paths: ['.github/workflows/state-check.yml', '.github/profile/state_check.py']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: dev
+    env:
+      PROJECT: ${{ secrets.TF_VAR_PROJECT_NAME }}
+      ENVIRONMENT: ${{ secrets.TF_VAR_ENVIRONMENT }}
+      ACCOUNT: ${{ secrets.TF_VAR_STORAGE_ACCOUNT_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Authentication (masked)
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          for key in clientId clientSecret tenantId; do echo "::add-mask::$(jq -r ".$key" <<<"$AZURE_CREDENTIALS")"; done
+          sub=$(az account show --query id -o tsv); echo "::add-mask::$sub"
+          ws=$(az resource show -g "rg-$PROJECT-$ENVIRONMENT" -n "dbw-$PROJECT-$ENVIRONMENT" \
+                --resource-type Microsoft.Databricks/workspaces --only-show-errors -o json)
+          host=$(jq -r .properties.workspaceUrl <<<"$ws"); echo "::add-mask::$host"
+          key=$(az storage account keys list -n "$ACCOUNT" --only-show-errors --query "[0].value" -o tsv)
+          echo "::add-mask::$key"
+          {
+            echo "ARM_CLIENT_ID=$(jq -r .clientId <<<"$AZURE_CREDENTIALS")"
+            echo "ARM_CLIENT_SECRET=$(jq -r .clientSecret <<<"$AZURE_CREDENTIALS")"
+            echo "ARM_TENANT_ID=$(jq -r .tenantId <<<"$AZURE_CREDENTIALS")"
+            echo "DATABRICKS_HOST=https://$host"
+            echo "DATABRICKS_AZURE_RESOURCE_ID=$(jq -r .id <<<"$ws")"
+            echo "STORAGE_KEY=$key"
+            echo "SUB_ID=$sub"
+          } >> "$GITHUB_ENV"
+      - uses: databricks/setup-cli@v0.299.2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --quiet deltalake==1.2.1 pyarrow==21.0.0 azure-storage-blob
+      - name: Job runs (last 35 days)
+        run: |
+          job=$(databricks jobs list -o json | jq -r '.[] | select(.settings.name=="silver-weatherapi") | .job_id')
+          databricks jobs list-runs --job-id "$job" --expand-tasks --limit 100 -o json > /tmp/runs.json
+          python -I .github/profile/state_check.py runs /tmp/runs.json
+      - name: Silver, Gold and Bronze freshness
+        run: python -I .github/profile/state_check.py data
+      - name: Azure costs by service (Nov and Dec)
+        run: |
+          for range in "2026-11-01 2026-11-30" "2026-12-01 2026-12-14"; do
+            set -- $range
+            body=$(jq -n --arg f "$1" --arg t "$2" '{type:"ActualCost",timeframe:"Custom",timePeriod:{from:$f,to:$t},dataset:{granularity:"None",aggregation:{c:{name:"Cost",function:"Sum"}},grouping:[{type:"Dimension",name:"ServiceName"}]}}')
+            az rest --method post --only-show-errors \
+              --url "https://management.azure.com/subscriptions/$SUB_ID/providers/Microsoft.CostManagement/query?api-version=2023-11-01" \
+              --body "$body" -o json > /tmp/cost.json || { echo "cost query failed"; continue; }
+            echo "== costs $1 -> $2"
+            jq -r '.properties.rows[] | "\(.[1])\t\(.[0]|.*100|round/100)\t\(.[2])"' /tmp/cost.json | sort
+          done
