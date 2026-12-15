@@ -36,7 +36,7 @@ présentés comme une transcription de règles v3 qui auraient été vérifiées
 
 | Table | Clé | Rôle |
 | --- | --- | --- |
-| `dim_city` | `city_sk` | Versions SCD 2 des villes ; `(city_id, valid_from_utc)` est aussi unique |
+| `dim_city` | `city_sk` | Versions SCD 2 des attributs métier des villes ; `(city_id, valid_from_utc)` est aussi unique |
 | `dim_date` | `date` | Calendrier des dates référencées par les faits et les collectes |
 | `dim_condition` | `condition_code, is_day` | Condition, libellé représentatif et catégorie |
 | `dim_collection` | `ingestion_id` | Origine, instant, statut et compteurs de la publication Silver |
@@ -60,7 +60,7 @@ nouvelles ingestions ; le résultat doit être identique au recalcul complet.
 
 | Table | Incrémental | Détail |
 | --- | --- | --- |
-| `dim_city` | SCD 2 | Historique recalculé depuis `_control/city_locations`, puis MERGE sur `city_sk` |
+| `dim_city` | SCD 2 (attributs métier) | Versions recalculées depuis le registre, coordonnées type 1 depuis `_control/city_locations`, puis MERGE sur `city_sk` |
 | `dim_date` | Insertion seule | Dates manquantes de l'intervalle continu |
 | `dim_condition` | SCD 1 | Compteurs `_control/condition_label_counts`, mise à jour des libellés modifiés |
 | `dim_collection` | Insertion seule | Clé absente insérée, jamais mise à jour |
@@ -97,41 +97,46 @@ fenêtrée. Une exécution sans nouvelle ingestion n'écrit rien.
 
 ## Dimensions et suivi des collectes
 
-`dim_city` est une **SCD 2**. Attributs suivis : `city_name`, `country_name`,
-`latitude`, `longitude`, `timezone`, `is_active`. Le nom, le pays, le fuseau et
-l'activité viennent du registre ; une modification revue s'ajoute à
-`GOLD_CITY_REGISTRY_CHANGES` avec son instant d'effet (vide en 2.0.0). Les
-coordonnées viennent des lignes Silver valides de chaque collecte, **arrondies à
-4 décimales** (précision fournie par WeatherAPI) pour qu'un bruit flottant ne crée
-pas de version. Les deux captures réelles des fixtures portent exactement les mêmes
-coordonnées (Paris 48.8667/2.3333, Bruxelles 50.8333/4.3333). En revanche, sur
-Silver v2 complet (7 230 publications, mesure du 16 novembre 2026), WeatherAPI
-renvoie 6 couples distincts pour Paris (latitude 48.817 à 48.883), 9 pour Bruxelles
-et 17 pour Londres, avec trois ou quatre décimales : ce sont des changements de
-point de référence du fournisseur, pas du bruit flottant. L'arrondi ne les fusionne
-pas et l'historique compte alors 826 lignes ; un seuil de tolérance ou le suivi des
-seules coordonnées du registre reste une décision à prendre.
-
-Pour chaque ville et chaque instant de collecte, le tuple suivi combine les valeurs
-du registre en vigueur et les dernières coordonnées validées à cet instant ou avant.
-Une version commence au `collected_at_utc` de la première collecte portant de
-nouvelles valeurs ; `valid_to_utc` vaut le début de la version suivante (exclu) et
+`dim_city` est une **SCD 2** limitée aux attributs métier : `city_name`,
+`country_name`, `timezone`, `hemisphere` et `is_active`, issus du registre et de
+l'identité validée. Une modification revue s'ajoute à `GOLD_CITY_REGISTRY_CHANGES`
+avec son instant d'effet (vide en 2.0.0) ; seule une telle modification crée une
+version. Celle-ci commence au `collected_at_utc` de la première collecte à cet
+instant ou après ; `valid_to_utc` vaut le début de la version suivante (exclu) et
 reste NULL pour la version courante (`is_current = true`, une seule par ville). La
-première version de chaque ville commence à l'origine fixe `1970-01-01T00:00:00Z`,
-sans coordonnées validées : les collectes antérieures à la première ligne valide,
-comme les rejets géographiques de Londres, résolvent ainsi une version.
+première version de chaque ville commence à l'origine fixe `1970-01-01T00:00:00Z` :
+toute collecte, y compris un rejet géographique antérieur à la première ligne
+valide, résout ainsi une version. En 2.0.0, chaque ville a exactement une version.
+
+`latitude` et `longitude` ne sont **pas versionnées** (type 1, identiques sur toutes
+les versions d'une ville) : c'est le couple le plus fréquent, arrondi à 4 décimales,
+parmi les localisations validées de toutes les ingestions consommées (une par
+ingestion et ville dans `_control/city_locations`), départagé par la latitude puis
+la longitude la plus basse. Une ville sans localisation validée garde des
+coordonnées NULL. Les coordonnées renvoyées par WeatherAPI varient en effet d'une
+collecte à l'autre : le premier build de production, qui les versionnait, a produit
+1 616 lignes pour 3 villes (Bruxelles 723, Paris 433, Londres 460), presque une par
+collecte horaire depuis octobre ; les pas mesurés sont le plus souvent inférieurs à
+0,06°, avec un saut de 0,4° à Bruxelles. Les deux captures réelles des fixtures
+portent, elles, les mêmes coordonnées (Paris 48.8667/2.3333, Bruxelles
+50.8333/4.3333). Le couple représentatif se recalcule depuis tout le registre des
+localisations, en complet comme en incrémental : le résultat est identique et
+l'arrivée d'une collecte ne change jamais `city_sk`, seulement, le cas échéant, ces
+deux colonnes sur place.
 
 `city_sk = substring(sha2(city_id || '|' || valid_from_utc ISO µs UTC, 256), 1, 16)` :
 déterministe, jamais aléatoire ni dérivé de l'heure du job. L'historique est calculé
-depuis le registre `_control/city_locations` (une ligne par ingestion et ville) ;
-il ne dépend donc pas de l'ordre d'arrivée. Chaque fait reçoit la version valide à
+depuis le registre de la ville et les instants de collecte, les coordonnées depuis
+`_control/city_locations` (une ligne par ingestion et ville) ; rien ne dépend donc
+de l'ordre d'arrivée. Chaque fait reçoit la version valide à
 l'instant de sa collecte : `collected_at_utc` de l'observation, `issued_at_utc` des
 prévisions et de leurs erreurs, `dim_collection.collected_at_utc` pour
 `fact_collection_city` (dont `city_sk` reste NULL si cet instant est inconnu).
 
-Si une collecte tardive ou une modification du registre change une version qui
-commence avant la dernière collecte déjà consommée, des faits insérés auraient une
-autre `city_sk` : le build bascule alors automatiquement en recalcul complet.
+Si une modification du registre change une version qui commence avant la dernière
+collecte déjà consommée, des faits insérés auraient une autre `city_sk` : le build
+bascule alors automatiquement en recalcul complet. Une collecte tardive, quelles que
+soient ses coordonnées, ne déplace aucune borne de version.
 
 `first_collected_at_utc` mesure la première collecte avec une ligne valide dans au
 moins une table météo, pas la première requête adressée à l'API ; il est identique

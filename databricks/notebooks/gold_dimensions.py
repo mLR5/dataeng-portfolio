@@ -103,16 +103,34 @@ def _gold_city_sk_column(city_id, valid_from):
     return F.substring(F.sha2(text, 256), 1, GOLD_CITY_SK_LENGTH)
 
 
+def gold_city_representative_coordinates(locations):
+    """Type 1 coordinates per city: the modal rounded pair of the validated ledger.
+
+    Each (ingestion, city) of ``_control/city_locations`` counts once; ties go to
+    the lowest latitude, then the lowest longitude. A city without any validated
+    location is absent (NULL coordinates on its dim_city rows).
+    """
+    digits = GOLD_CITY_COORDINATE_DECIMALS
+    counts = (locations.select("city_id", F.round("latitude", digits).alias("latitude"),
+                               F.round("longitude", digits).alias("longitude"))
+              .groupBy("city_id", "latitude", "longitude").agg(F.count("*").alias("_n")))
+    order = Window.partitionBy("city_id").orderBy(F.col("_n").desc(), "latitude", "longitude")
+    return (counts.withColumn("_rank", F.row_number().over(order)).where("_rank = 1")
+            .select("city_id", "latitude", "longitude"))
+
+
 def gold_city_history(spark, locations, collections):
-    """dim_city SCD 2 from the location ledger and the collection instants.
+    """dim_city SCD 2 from the registry, the location ledger and the collection instants.
 
     Deterministic for a given set of ingestions, whatever their arrival order:
     full and incremental builds derive the same history from the same ledger.
-    For each city and each collection instant the tracked attributes are the
-    registry values in force at that instant (GOLD_CITY_REGISTRY_CHANGES) and the
-    last validated coordinates at or before it. A new version starts at the first
-    instant whose tracked tuple differs from the previous one; the first version
-    starts at GOLD_CITY_VALID_FROM_ORIGIN, before any validated coordinate.
+    Only the business attributes of GOLD_CITY_TRACKED_ATTRIBUTES are versioned:
+    for each city and each collection instant they take the registry values in
+    force at that instant (GOLD_CITY_REGISTRY_CHANGES); a new version starts at
+    the first instant whose tuple differs from the previous one, the first one
+    at GOLD_CITY_VALID_FROM_ORIGIN. Coordinates reported by WeatherAPI jitter
+    from one collection to the next: they are type 1 attributes, identical on
+    every version (gold_city_representative_coordinates), and never version.
     """
     origin = gold_timestamp_literal(GOLD_CITY_VALID_FROM_ORIGIN)
     registry = _gold_city_registry(spark)
@@ -120,18 +138,10 @@ def gold_city_history(spark, locations, collections):
                 .unionByName(locations.select("collected_at_utc"))
                 .unionByName(spark.range(1).select(origin.alias("collected_at_utc")))
                 .distinct().withColumnRenamed("collected_at_utc", "_instant"))
-    per_instant = (locations.withColumn("_rank", F.row_number().over(
-                       Window.partitionBy("city_id", "collected_at_utc").orderBy("ingestion_id", "latitude", "longitude")))
-                   .where("_rank = 1")
-                   .select("city_id", F.col("collected_at_utc").alias("_instant"),
-                           F.struct("latitude", "longitude").alias("_seen")))
-    stream = registry.crossJoin(instants).join(per_instant, ["city_id", "_instant"], "left")
+    stream = registry.crossJoin(instants)
     by_time = Window.partitionBy("city_id").orderBy("_instant")
-    stream = stream.withColumn("_coords", F.last("_seen", ignorenulls=True).over(
-        by_time.rowsBetween(Window.unboundedPreceding, Window.currentRow)))
-    stream = stream.withColumn("latitude", F.col("_coords.latitude")).withColumn("longitude", F.col("_coords.longitude"))
     for city_id, effective, changes in sorted(GOLD_CITY_REGISTRY_CHANGES, key=lambda item: (item[1], item[0])):
-        if set(changes) - set(GOLD_CITY_TRACKED_ATTRIBUTES) - {"hemisphere"}:
+        if set(changes) - set(GOLD_CITY_TRACKED_ATTRIBUTES):
             raise ValueError("GOLD_CITY_REGISTRY_CHANGES may only change tracked attributes")
         applies = (F.col("city_id") == F.lit(city_id)) & (
             F.col("_instant") >= gold_timestamp_literal(effective))
@@ -141,13 +151,13 @@ def gold_city_history(spark, locations, collections):
         F.col(name).eqNullSafe(F.lag(name).over(by_time)) for name in GOLD_CITY_TRACKED_ATTRIBUTES))
     starts = (stream.withColumn("_start", (F.row_number().over(by_time) == 1) | ~same)
               .where(F.col("_start")))
-    versions = Window.partitionBy("city_id").orderBy("_instant")
     first = locations.groupBy("city_id").agg(F.min("collected_at_utc").alias("first_collected_at_utc"))
     history = (starts.withColumn("valid_from_utc", F.col("_instant"))
-               .withColumn("valid_to_utc", F.lead("_instant").over(versions))
+               .withColumn("valid_to_utc", F.lead("_instant").over(by_time))
                .withColumn("is_current", F.col("valid_to_utc").isNull())
                .withColumn("city_sk", _gold_city_sk_column(F.col("city_id"), F.col("valid_from_utc")))
-               .join(first, "city_id", "left"))
+               .join(first, "city_id", "left")
+               .join(gold_city_representative_coordinates(locations), "city_id", "left"))
     return _gold_dimension_project(history, "dim_city")
 
 

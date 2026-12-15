@@ -69,8 +69,8 @@ Le contrôle `<gold_root>/_control/builds` enregistre les publications Gold,
 leurs identifiants sources, le mode de chargement et les versions Delta des tables
 et des contrôles. Il est écrit en dernier, une fois les sorties construites et
 contrôlées. Deux petites tables de contrôle servent l'incrémental :
-`_control/city_locations` (coordonnées validées par ingestion et ville, source de
-la SCD 2) et `_control/condition_label_counts` (effectifs des libellés, source de
+`_control/city_locations` (coordonnées validées par ingestion et ville, source des
+coordonnées représentatives de `dim_city`) et `_control/condition_label_counts` (effectifs des libellés, source de
 la SCD 1).
 
 La source est l'ensemble figé des ingestions Silver marquées `complete`, y
@@ -120,8 +120,9 @@ canoniques. La qualité (couverture, alertes d'ordre des températures) est calc
 sur les tables Gold, petites, et non sur tout Silver.
 
 Le build bascule seul en `full` (`load_reason = city_history_changed`) si une
-collecte tardive ou une modification du registre change une version de ville qui
-commence avant la dernière collecte déjà consommée. Le rapport et le manifeste
+modification du registre (`GOLD_CITY_REGISTRY_CHANGES`) change une version de ville
+qui commence avant la dernière collecte déjà consommée. Les coordonnées ne sont pas
+versionnées : une collecte tardive ne provoque pas cette bascule. Le rapport et le manifeste
 indiquent `load_mode` (`full` ou `incremental`) et la raison.
 
 Une exécution interrompue laisse des MERGE partiels hors manifeste. La relance est
@@ -150,8 +151,10 @@ du calcul complet avec plusieurs lots incrémentaux pour le même ensemble de
 sources (`test_gold_incremental_delta.py` : quatre lots MERGE comparés ligne à
 ligne, historique `dim_city` et contrôles compris, avec une observation tardive
 plus proche de l'heure, une vérité arrivée après ses prévisions et un changement
-de coordonnées ; lot vide sans commit ; tables à insertion seule jamais réécrites ;
-recalcul hebdomadaire identique). Les cas de changement d'heure, ex æquo, données absentes et collecte
+puis retour des coordonnées de Paris, sans nouvelle version mais avec mise à jour
+sur place du couple représentatif ; lot vide sans commit ; tables à insertion seule
+jamais réécrites ; recalcul hebdomadaire identique ; bascule en complet sur une
+modification rétroactive du registre). Les cas de changement d'heure, ex æquo, données absentes et collecte
 tardive doivent rester couverts. Les erreurs quotidiennes exigent une vérité
 disponible sur le jour local complet de 23, 24 ou 25 heures ; les températures
 issues d'observations horaires décrivent cet échantillonnage, pas des extrema
@@ -195,3 +198,27 @@ Il exige une couverture mesurable pour Paris et Bruxelles, conformément au
 critère v4 ; Londres est évaluée sur son historique valide lorsqu'il existe.
 Le clustering utilise la commande SQL Delta `ALTER TABLE ... CLUSTER BY` :
 l'API générique Python peut ignorer le clustering lors d'une écriture par chemin.
+
+## Historique
+
+**2.0.0, correctif `dim_city` (décembre 2026).** Le premier build complet de
+production de `weatherapi_v2` versionnait aussi `latitude` et `longitude`. Les
+coordonnées renvoyées par WeatherAPI varient presque à chaque collecte horaire :
+`dim_city` comptait 1 616 lignes pour 3 villes (Bruxelles 723, Paris 433,
+Londres 460) et chaque fait pointait vers une version sans signification métier.
+Le correctif limite la SCD 2 aux attributs du registre et rend les coordonnées
+représentatives (type 1, couple modal), voir
+[gold-contract.md](gold-contract.md#dimensions-et-suivi-des-collectes). Il ne
+change ni le schéma ni la formule de `city_sk` : chaque ville a désormais une
+seule version, celle qui commence à l'origine `1970-01-01`.
+
+Ce changement de règle aurait normalement exigé une nouvelle version de contrat
+et une nouvelle racine. `GOLD_VERSION` reste pourtant `"2.0.0"` et la racine reste
+`gold/weatherapi_v2` : la version 2.0.0 n'avait existé que quelques heures, sans
+consommateur établi, et aucune ligne de l'ancienne règle n'est conservée. Le
+déploiement est suivi d'un recalcul complet ponctuel (`mode=full`) qui remplace les
+dix tables et les deux tables de contrôle ; le manifeste `_control/builds` garde
+la trace des builds antérieurs. Sans ce recalcul manuel, le premier build
+incrémental suivant détecterait de toute façon la disparition des versions déjà
+publiées et basculerait en complet (`city_history_changed`). Les lectures Delta
+par `versionAsOf` des builds antérieurs au correctif renvoient l'ancienne règle.

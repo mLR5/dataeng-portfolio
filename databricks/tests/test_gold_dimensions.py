@@ -153,16 +153,16 @@ def test_gold_city_first_collection_comes_from_any_valid_table(spark):
         quarantine=[_row(gold.QUARANTINE, city_query="Londres", scope="row", code="location_mismatch")])
     rows = gold._gold_dim_city(spark, inputs).orderBy("city_id", "valid_from_utc").collect()
     london = [r for r in rows if r.city_id == "gb_london"]
-    # Origin version without validated coordinates, then one version per change.
-    assert [(r.valid_from_utc, r.latitude, r.longitude) for r in london] == [
-        (gold.GOLD_CITY_VALID_FROM_ORIGIN.replace(tzinfo=None), None, None),
-        (first.replace(tzinfo=None), 51.50, -0.11),
-        (later.replace(tzinfo=None), 51.51, -0.12),
+    # One version from the origin; coordinates are type 1 (modal pair, tie on
+    # one collection each -> lowest latitude), never a new version.
+    assert [(r.valid_from_utc, r.is_current, r.latitude, r.longitude) for r in london] == [
+        (gold.GOLD_CITY_VALID_FROM_ORIGIN.replace(tzinfo=None), True, 51.50, -0.11),
     ]
     assert {r.first_collected_at_utc for r in london} == {first.replace(tzinfo=None)}
     assert all(r.timezone == "Europe/London" for r in london)
     paris = [r for r in rows if r.city_id == "fr_paris"]
     assert len(paris) == 1 and paris[0].first_collected_at_utc is None and paris[0].is_current
+    assert paris[0].latitude is None and paris[0].longitude is None  # no validated location
 
 
 def test_gold_collection_failed_is_not_a_geography_rejection(spark):

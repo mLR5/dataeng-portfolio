@@ -217,13 +217,18 @@ GOLD_CITY_SK_INSTANTS = {
 }
 
 # SCD 2 of dim_city. The first version of every city starts at this fixed origin
-# (no validated coordinates yet) so that rejected collections before the first
-# valid row still resolve a version. Never the job time.
+# so that every collection, including rejected ones before the first valid row,
+# resolves a version. Never the job time.
 GOLD_CITY_VALID_FROM_ORIGIN = datetime(1970, 1, 1, tzinfo=timezone.utc)
+# Business attributes (registry / validated identity): the only versioned ones.
 GOLD_CITY_TRACKED_ATTRIBUTES = (
-    "city_name", "country_name", "latitude", "longitude", "timezone", "is_active",
+    "city_name", "country_name", "timezone", "hemisphere", "is_active",
 )
-# WeatherAPI supplies 4 decimals; rounding keeps float noise from creating versions.
+# Type 1 on every version: the modal rounded pair of the validated ledger. The
+# coordinates reported by WeatherAPI jitter between collections (a version per
+# hour otherwise), so they describe the city and never version it.
+GOLD_CITY_TYPE1_ATTRIBUTES = ("latitude", "longitude")
+# WeatherAPI supplies 4 decimals; rounding keeps float noise out of the modal pair.
 GOLD_CITY_COORDINATE_DECIMALS = 4
 # Reviewed registry changes: (city_id, effective_from_utc, {attribute: value}).
 # The version starts at the first collection at or after the effective instant,

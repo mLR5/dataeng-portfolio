@@ -4,7 +4,8 @@ One frozen Silver history (gold_scenario) is published in three arrival batches.
 The incremental root admits each batch with MERGE; the reference root is one full
 build of the final Silver state. The scenario contains a late observation closer
 to the round hour, an observation arriving after the forecasts targeting it, a
-Paris coordinate change (dim_city SCD 2) and its return.
+change then return of Paris's reported coordinates (type 1 on dim_city: no new
+version, modal pair updated in place) and a registry change (SCD 2 version).
 """
 from datetime import datetime, timedelta, timezone
 import json
@@ -14,11 +15,12 @@ import pytest
 
 import gold_pipeline as gold
 import silver_pipeline as silver
-from gold_scenario import PARIS_MOVED, START, batches, bronze_variant
+from gold_scenario import PARIS_LATITUDE, PARIS_MOVED, START, batches, bronze_variant
 
 MONDAY = datetime(2026, 11, 16, 2, tzinfo=timezone.utc)
 SUNDAY = datetime(2026, 11, 15, 2, tzinfo=timezone.utc)
 LATE_MOVE = START + timedelta(hours=5, minutes=30)
+REVISED_AT, REVISED_NAME = START + timedelta(hours=3), "Paris (registre révisé)"
 INSERT_ONLY = [name for name, strategy in gold.GOLD_LOAD_STRATEGIES.items() if strategy == "insert"]
 
 
@@ -75,11 +77,14 @@ def scenario(spark_session, tmp_path_factory):
     weekly = gold.run_gold(spark, silver_root=silver_paths.root, gold_root=incremental,
                            now=SUNDAY, full_rebuild_weekday=6)
     weekly_state = _state(spark, incremental)
-    # A late collection between consumed ones, with other Paris coordinates,
-    # rewrites published SCD 2 history: the incremental request becomes full.
-    _publish(spark, silver_paths, [bronze_variant(LATE_MOVE, observed=LATE_MOVE - timedelta(minutes=5),
-                                                  paris_latitude=PARIS_MOVED)])
-    fallback = gold.run_gold(spark, silver_root=silver_paths.root, gold_root=incremental, now=MONDAY)
+    # A reviewed registry change effective before consumed collections rewrites
+    # published SCD 2 history: the next incremental request becomes full. The
+    # late collection that triggers the run also reports other Paris coordinates.
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gold, "GOLD_CITY_REGISTRY_CHANGES", (("fr_paris", REVISED_AT, {"city_name": REVISED_NAME}),))
+        _publish(spark, silver_paths, [bronze_variant(LATE_MOVE, observed=LATE_MOVE - timedelta(minutes=5),
+                                                      paris_latitude=PARIS_MOVED)])
+        fallback = gold.run_gold(spark, silver_root=silver_paths.root, gold_root=incremental, now=MONDAY)
     return {"reports": reports, "states": states, "metrics": metrics,
             "full": full, "reference": _state(spark, reference), "replay": replay,
             "replay_before": (replay_versions, replay_plan), "replay_after": after_replay,
@@ -121,16 +126,21 @@ def test_scenario_exercises_late_truth_canonical_change_and_city_versions(scenar
                 for e in state["fact_forecast_daily_error"] if str(e["target_local_date"]) == "2026-10-18"}
     assert not day_avg(states[0]) and day_avg(states[1])
     assert all(day_avg(states[2])[key] == pytest.approx(value + 1.5 / 24) for key, value in day_avg(states[1]).items())
-    # dim_city SCD 2: origin, first coordinates, move at C_12, return at C_18.
-    paris = sorted((c for c in states[2]["dim_city"] if c["city_id"] == "fr_paris"), key=lambda c: c["valid_from_utc"])
-    assert [(c["latitude"], c["is_current"]) for c in paris] == [
-        (None, False), (48.8667, False), (PARIS_MOVED, False), (48.8667, True)]
-    assert [c["valid_from_utc"] for c in paris[1:]] == [
-        str((START + timedelta(hours=k)).replace(tzinfo=None)) for k in (0, 12, 18)]
-    moved = paris[2]["city_sk"]
-    issued = {str((START + timedelta(hours=k)).replace(tzinfo=None)) for k in range(12, 18)}
-    assert {f["city_sk"] for f in states[2]["fact_forecast_hourly"]
-            if f["city_id"] == "fr_paris" and f["issued_at_utc"] in issued} == {moved}
+    # dim_city: Paris's reported point moves at C_6 and returns at C_18, yet every
+    # state keeps one version per city from the origin, with a stable city_sk.
+    # The type 1 coordinates are the modal pair: moved after batch 1 (6 against 6,
+    # lowest latitude), original from batch 2 on (13 against 12, then 15 against 12).
+    origin = str(gold.GOLD_CITY_VALID_FROM_ORIGIN.replace(tzinfo=None))
+    paris_sk = gold.gold_city_sk("fr_paris", gold.GOLD_CITY_VALID_FROM_ORIGIN)
+    for state, latitude in zip(states, (PARIS_MOVED, PARIS_LATITUDE, PARIS_LATITUDE)):
+        assert len(state["dim_city"]) == 3
+        assert all((c["valid_from_utc"], c["valid_to_utc"], c["is_current"]) == (origin, None, True)
+                   for c in state["dim_city"])
+        paris = [c for c in state["dim_city"] if c["city_id"] == "fr_paris"]
+        assert [(c["city_sk"], c["latitude"]) for c in paris] == [(paris_sk, latitude)]
+        for name in gold.GOLD_CITY_SK_INSTANTS:
+            assert {f["city_sk"] for f in state[name] if f["city_id"] == "fr_paris"} <= {paris_sk}, name
+    assert len({l["latitude"] for l in states[2]["city_locations"] if l["city_id"] == "fr_paris"}) == 2
 
 
 def test_insert_only_tables_never_rewrite_existing_rows(scenario):
@@ -161,12 +171,20 @@ def test_weekly_full_rebuild_equals_the_incremental_state(scenario):
     assert scenario["weekly_state"] == scenario["states"][-1] == scenario["reference"]
 
 
-def test_late_collection_rewriting_city_history_falls_back_to_full(scenario):
+def test_registry_change_rewriting_city_history_falls_back_to_full(scenario):
     fallback = scenario["fallback"]
     assert (fallback["load_mode"], fallback["load_reason"]) == ("full", "city_history_changed")
     assert fallback["new_sources"] == 1
-    paris = sorted((json.loads(c) for c in scenario["fallback_state"]["dim_city"]
-                    if json.loads(c)["city_id"] == "fr_paris"), key=lambda c: c["valid_from_utc"])
-    late = str(LATE_MOVE.replace(tzinfo=None))
-    assert [c["latitude"] for c in paris if c["valid_from_utc"] == late] == [PARIS_MOVED]
-    assert len(paris) == 6  # origin, C_0, late move, back at C_6, move at C_12, back at C_18
+    state = {name: [json.loads(r) for r in rows] for name, rows in scenario["fallback_state"].items()}
+    paris = sorted((c for c in state["dim_city"] if c["city_id"] == "fr_paris"), key=lambda c: c["valid_from_utc"])
+    revised = str(REVISED_AT.replace(tzinfo=None))
+    # Origin, then the registry change at the first collection at or after it (C_3).
+    # The late collection elsewhere (C_5 + 30 min) creates no version; the modal
+    # pair stays the original one (16 against 13) on both versions.
+    assert [(c["valid_from_utc"], c["city_name"], c["is_current"]) for c in paris] == [
+        (str(gold.GOLD_CITY_VALID_FROM_ORIGIN.replace(tzinfo=None)), "Paris", False), (revised, REVISED_NAME, True)]
+    assert {(c["latitude"], c["longitude"]) for c in paris} == {(PARIS_LATITUDE, paris[0]["longitude"])}
+    assert len(state["dim_city"]) == 4
+    issued = {f["issued_at_utc"]: f["city_sk"] for f in state["fact_forecast_hourly"] if f["city_id"] == "fr_paris"}
+    assert {sk for at, sk in issued.items() if at >= revised} == {paris[1]["city_sk"]}
+    assert {sk for at, sk in issued.items() if at < revised} == {paris[0]["city_sk"]}

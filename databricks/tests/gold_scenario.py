@@ -41,16 +41,21 @@ def bronze_variant(collected, *, observed, paris_latitude=PARIS_LATITUDE, temper
 
 
 def regular(k):
-    """C_k: Paris moves at C_12 and comes back at C_18 (two dim_city versions)."""
+    """C_k: WeatherAPI's Paris point moves at C_6 and comes back at C_18.
+
+    dim_city versions neither change: coordinates are type 1. The modal pair is
+    the moved one after batch 1 (6 against 6, lowest latitude) and the original
+    one from batch 2 on (13 against 12), an in-place update the MERGE must apply.
+    """
     collected = START + timedelta(hours=k)
-    latitude = PARIS_MOVED if 12 <= k < 18 else PARIS_LATITUDE
+    latitude = PARIS_MOVED if 6 <= k < 18 else PARIS_LATITUDE
     return bronze_variant(collected, observed=collected - timedelta(minutes=5), paris_latitude=latitude)
 
 
 def late(k):
     """L_k: collected 7 minutes before C_k, observed exactly on C_k's canonical hour."""
     hour = START - timedelta(minutes=10) + timedelta(hours=k)
-    latitude = PARIS_MOVED if 12 < k <= 18 else PARIS_LATITUDE  # coordinates in force then
+    latitude = PARIS_MOVED if 6 < k <= 18 else PARIS_LATITUDE  # coordinates in force then
     return bronze_variant(hour + timedelta(minutes=3), observed=hour, paris_latitude=latitude,
                           temperature_shift=1.5)
 
