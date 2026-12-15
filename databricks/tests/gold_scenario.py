@@ -1,7 +1,7 @@
 """Bronze sources for the Gold incremental proofs, derived from a real capture.
 
-Only identity, collection instant, observation instant, Paris latitude and the
-observed temperature change; forecasts and every other value are the real
+Only identity, collection instant, observation instant, Paris provider latitude
+and the observed temperature change; forecasts and every other value are the real
 fixture's. Collections C_k are hourly from 2026-10-17 22:10 UTC (00:10 in Paris)
 and observe five minutes earlier, so their canonical hours cover the whole local
 day of 18 October. Late collections L_k observe exactly on the hour: they arrive
@@ -17,6 +17,17 @@ from conftest import FIXTURES, silver_rules
 BASE = FIXTURES / "bronze_success_20261017_derived_real.json"
 START = datetime(2026, 10, 17, 22, 10, tzinfo=timezone.utc)
 PARIS_LATITUDE, PARIS_MOVED = 48.8667, 48.8567
+# Reviewed registry changes of the scenario (GOLD_CITY_REGISTRY_CHANGES): the Paris
+# reference point moves before C_8 and returns before C_16, apart from the provider
+# drift of C_12..C_17, so that only the registry can explain the versions.
+REFERENCE_MOVED = 48.86
+MOVE_EFFECTIVE = START + timedelta(hours=7, minutes=30)
+RETURN_EFFECTIVE = START + timedelta(hours=15, minutes=30)
+
+
+def registry_changes(reference_latitude):
+    return (("fr_paris", MOVE_EFFECTIVE, {"latitude": REFERENCE_MOVED}),
+            ("fr_paris", RETURN_EFFECTIVE, {"latitude": reference_latitude}))
 
 
 def bronze_variant(collected, *, observed, paris_latitude=PARIS_LATITUDE, temperature_shift=0.0):
@@ -41,7 +52,10 @@ def bronze_variant(collected, *, observed, paris_latitude=PARIS_LATITUDE, temper
 
 
 def regular(k):
-    """C_k: Paris moves at C_12 and comes back at C_18 (two dim_city versions)."""
+    """C_k: the Paris provider point moves at C_12 and comes back at C_18.
+
+    Since GOLD_VERSION 2.1.0 this drift opens no dim_city version; the scenario's
+    versions come from REGISTRY_CHANGES below."""
     collected = START + timedelta(hours=k)
     latitude = PARIS_MOVED if 12 <= k < 18 else PARIS_LATITUDE
     return bronze_variant(collected, observed=collected - timedelta(minutes=5), paris_latitude=latitude)
@@ -50,7 +64,7 @@ def regular(k):
 def late(k):
     """L_k: collected 7 minutes before C_k, observed exactly on C_k's canonical hour."""
     hour = START - timedelta(minutes=10) + timedelta(hours=k)
-    latitude = PARIS_MOVED if 12 < k <= 18 else PARIS_LATITUDE  # coordinates in force then
+    latitude = PARIS_MOVED if 12 < k <= 18 else PARIS_LATITUDE  # provider point at that time
     return bronze_variant(hour + timedelta(minutes=3), observed=hour, paris_latitude=latitude,
                           temperature_shift=1.5)
 

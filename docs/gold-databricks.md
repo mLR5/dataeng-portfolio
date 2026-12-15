@@ -39,18 +39,19 @@ minutes. Une erreur Gold fait échouer le job ; les notifications e-mail suivent
 la variable GitHub `DATABRICKS_ALERT_EMAILS` déjà existante.
 
 Terraform transmet `silver_root`, `gold_root`, `uc_schema` et
-`full_rebuild_weekday = "6"` au notebook. La racine de production Gold 2.0.0 est
-`abfss://datalake@<compte>.dfs.core.windows.net/gold/weatherapi_v2` ; le schéma
-est `<projet>_<env>.gold`. La racine 1.0.0 `gold/weatherapi` reste sur le stockage,
-n'est plus alimentée et peut servir de comparaison : le contrat interdit de
-mélanger deux versions dans une racine. Le catalogue, le schéma Gold,
+`full_rebuild_weekday = "6"` au notebook. La racine de production Gold 2.1.0 est
+`abfss://datalake@<compte>.dfs.core.windows.net/gold/weatherapi_v2_1` ; le schéma
+est `<projet>_<env>.gold`. Les racines 1.0.0 `gold/weatherapi` et 2.0.0
+`gold/weatherapi_v2` restent sur le stockage, ne sont plus alimentées et peuvent
+servir de comparaison : le contrat interdit de mélanger deux versions dans une
+racine. Le catalogue, le schéma Gold,
 l'emplacement externe `gold/` et les droits du principal existaient déjà.
 
 L'enregistrement Unity Catalog suit la même règle que Silver : un nom déjà
-enregistré ailleurs (la racine 1.0.0) est **déplacé**. Seule la définition de la
+enregistré ailleurs (une racine précédente) est **déplacé**. Seule la définition de la
 table EXTERNAL est supprimée, jamais ses fichiers, puis la table est recréée sur
 le nouveau chemin. Une table MANAGED du même nom est refusée. Le premier run
-après déploiement construit `weatherapi_v2` en complet, puis déplace les dix noms.
+après déploiement construit `weatherapi_v2_1` en complet, puis déplace les dix noms.
 
 ## Tables et publication
 
@@ -69,8 +70,9 @@ Le contrôle `<gold_root>/_control/builds` enregistre les publications Gold,
 leurs identifiants sources, le mode de chargement et les versions Delta des tables
 et des contrôles. Il est écrit en dernier, une fois les sorties construites et
 contrôlées. Deux petites tables de contrôle servent l'incrémental :
-`_control/city_locations` (coordonnées validées par ingestion et ville, source de
-la SCD 2) et `_control/condition_label_counts` (effectifs des libellés, source de
+`_control/city_locations` (coordonnées renvoyées par WeatherAPI pour chaque
+ingestion et ville, conservées pour la traçabilité ; la SCD 2 n'en retient que les
+instants de collecte) et `_control/condition_label_counts` (effectifs des libellés, source de
 la SCD 1).
 
 La source est l'ensemble figé des ingestions Silver marquées `complete`, y

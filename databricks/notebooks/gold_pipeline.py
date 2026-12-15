@@ -580,7 +580,8 @@ def _gold_incremental(spark, paths, previous, source):
     old = {name: _gold_pinned(spark, paths, name, v) for name, v in old_versions.items()}
     old_controls = {name: _gold_pinned(spark, paths, name, v) for name, v in old_control_versions.items()}
 
-    # dim_city SCD 2 is recomputed from the small location ledger (any arrival order).
+    # dim_city SCD 2 is recomputed from the registry and the collection instants of
+    # the small location ledger and dim_collection (any arrival order).
     new_controls = gold_controls(new)
     new_collections = _gold_dim_collection(new[PUBLICATIONS])
     locations = old_controls["city_locations"].unionByName(new_controls["city_locations"])

@@ -1,12 +1,15 @@
 # Contrat Gold WeatherAPI : dimensions et faits
 
-Version du traitement : `GOLD_VERSION = "2.0.0"`. Schémas exécutables, nullabilité,
+Version du traitement : `GOLD_VERSION = "2.1.0"`. Schémas exécutables, nullabilité,
 clés et relations : [gold_contract.py](../databricks/notebooks/gold_contract.py).
 
 La version 2.0.0 ajoute le chargement incrémental par MERGE, `dim_city` en SCD 2
 (clé de substitution `city_sk` reportée dans chaque fait) et `dim_condition` en
-SCD 1. Elle écrit dans une nouvelle racine, `gold/weatherapi_v2` : la racine 1.0.0
-`gold/weatherapi` reste sur le stockage et n'est plus alimentée.
+SCD 1. La version 2.1.0 corrige la SCD 2 : seules les modifications revues du
+registre ouvrent une version de ville (voir « Dimensions et suivi des collectes »).
+Elle écrit dans une nouvelle racine, `gold/weatherapi_v2_1` : les racines 1.0.0
+`gold/weatherapi` et 2.0.0 `gold/weatherapi_v2` restent sur le stockage et ne sont
+plus alimentées.
 
 Ce contrat implémente l'étape 4 du modèle WeatherAPI v4 : quatre dimensions et six
 faits. `agg_city_daily`, les vues du dashboard et `features_city_hourly` appartiennent
@@ -60,7 +63,7 @@ nouvelles ingestions ; le résultat doit être identique au recalcul complet.
 
 | Table | Incrémental | Détail |
 | --- | --- | --- |
-| `dim_city` | SCD 2 | Historique recalculé depuis `_control/city_locations`, puis MERGE sur `city_sk` |
+| `dim_city` | SCD 2 | Historique recalculé depuis le registre et les instants de collecte, puis MERGE sur `city_sk` |
 | `dim_date` | Insertion seule | Dates manquantes de l'intervalle continu |
 | `dim_condition` | SCD 1 | Compteurs `_control/condition_label_counts`, mise à jour des libellés modifiés |
 | `dim_collection` | Insertion seule | Clé absente insérée, jamais mise à jour |
@@ -98,33 +101,42 @@ fenêtrée. Une exécution sans nouvelle ingestion n'écrit rien.
 ## Dimensions et suivi des collectes
 
 `dim_city` est une **SCD 2**. Attributs suivis : `city_name`, `country_name`,
-`latitude`, `longitude`, `timezone`, `is_active`. Le nom, le pays, le fuseau et
-l'activité viennent du registre ; une modification revue s'ajoute à
-`GOLD_CITY_REGISTRY_CHANGES` avec son instant d'effet (vide en 2.0.0). Les
-coordonnées viennent des lignes Silver valides de chaque collecte, **arrondies à
-4 décimales** (précision fournie par WeatherAPI) pour qu'un bruit flottant ne crée
-pas de version. Les deux captures réelles des fixtures portent exactement les mêmes
-coordonnées (Paris 48.8667/2.3333, Bruxelles 50.8333/4.3333). En revanche, sur
-Silver v2 complet (7 230 publications, mesure du 16 novembre 2026), WeatherAPI
-renvoie 6 couples distincts pour Paris (latitude 48.817 à 48.883), 9 pour Bruxelles
-et 17 pour Londres, avec trois ou quatre décimales : ce sont des changements de
-point de référence du fournisseur, pas du bruit flottant. L'arrondi ne les fusionne
-pas et l'historique compte alors 826 lignes ; un seuil de tolérance ou le suivi des
-seules coordonnées du registre reste une décision à prendre.
+`latitude`, `longitude`, `timezone`, `is_active`. **Tous viennent du registre
+revu**, jamais d'une collecte. `latitude` et `longitude` sont le point de
+référence de la ville : les coordonnées que le collecteur Bronze envoie à
+WeatherAPI (`GOLD_CITY_REFERENCE_COORDINATES`, à garder identiques à
+`CITY_QUERIES` dans `functions/shared/config.py` ; un test le vérifie). Une
+modification revue (nom, pays, fuseau, activité ou point de référence) s'ajoute à
+`GOLD_CITY_REGISTRY_CHANGES` avec son instant d'effet (vide en 2.1.0) : c'est la
+seule source de nouvelles versions.
 
-Pour chaque ville et chaque instant de collecte, le tuple suivi combine les valeurs
-du registre en vigueur et les dernières coordonnées validées à cet instant ou avant.
-Une version commence au `collected_at_utc` de la première collecte portant de
-nouvelles valeurs ; `valid_to_utc` vaut le début de la version suivante (exclu) et
-reste NULL pour la version courante (`is_current = true`, une seule par ville). La
-première version de chaque ville commence à l'origine fixe `1970-01-01T00:00:00Z`,
-sans coordonnées validées : les collectes antérieures à la première ligne valide,
-comme les rejets géographiques de Londres, résolvent ainsi une version.
+**Pourquoi la 2.1.0.** En 2.0.0, les coordonnées renvoyées par WeatherAPI à chaque
+collecte ouvraient une version dès qu'elles changeaient. Or le fournisseur répond
+depuis quelques points voisins qui alternent d'une collecte à l'autre : sur Silver
+v2 complet (7 230 publications, mesure du 16 novembre 2026), 6 couples distincts
+pour Paris (latitude 48.817 à 48.883), 9 pour Bruxelles et 17 pour Londres. Chaque
+aller-retour créait une version : 826 lignes au 16 novembre, puis 1 616 en
+production en décembre, et des `city_sk` sans signification dans les faits. Les
+tests ne l'ont pas montré car les deux captures réelles des fixtures portent
+exactement les mêmes coordonnées (Paris 48.8667/2.3333, Bruxelles 50.8333/4.3333) ;
+un test reproduit désormais cette alternance. Les coordonnées du fournisseur
+décrivent la réponse, pas la ville : elles restent par collecte dans Silver et
+dans le contrôle Gold `_control/city_locations`, arrondies à 4 décimales.
+
+Pour chaque ville et chaque instant de collecte, le tuple suivi est celui du
+registre en vigueur à cet instant. Une version commence au `collected_at_utc` de la
+première collecte à partir de l'instant d'effet d'une modification ;
+`valid_to_utc` vaut le début de la version suivante (exclu) et reste NULL pour la
+version courante (`is_current = true`, une seule par ville). La première version
+de chaque ville commence à l'origine fixe `1970-01-01T00:00:00Z` : les collectes
+antérieures à la première ligne valide, comme les rejets géographiques de Londres,
+résolvent ainsi une version. Sans modification du registre, chaque ville a une
+seule version et `dim_city` compte trois lignes.
 
 `city_sk = substring(sha2(city_id || '|' || valid_from_utc ISO µs UTC, 256), 1, 16)` :
 déterministe, jamais aléatoire ni dérivé de l'heure du job. L'historique est calculé
-depuis le registre `_control/city_locations` (une ligne par ingestion et ville) ;
-il ne dépend donc pas de l'ordre d'arrivée. Chaque fait reçoit la version valide à
+depuis le registre et les instants de collecte (`dim_collection` et
+`_control/city_locations`) ; il ne dépend donc pas de l'ordre d'arrivée. Chaque fait reçoit la version valide à
 l'instant de sa collecte : `collected_at_utc` de l'observation, `issued_at_utc` des
 prévisions et de leurs erreurs, `dim_collection.collected_at_utc` pour
 `fact_collection_city` (dont `city_sk` reste NULL si cet instant est inconnu).
