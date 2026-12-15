@@ -17,6 +17,9 @@ jobs:
       PROJECT: ${{ secrets.TF_VAR_PROJECT_NAME }}
       ENVIRONMENT: ${{ secrets.TF_VAR_ENVIRONMENT }}
       ACCOUNT: ${{ secrets.TF_VAR_STORAGE_ACCOUNT_NAME }}
+      # Attempt 1 (run 49455854538) already ran the job twice (full then no-op):
+      # later attempts only re-read the results.
+      RUN_JOB: 'false'
     steps:
       - uses: actions/checkout@v4
       - uses: azure/login@v2
@@ -88,9 +91,13 @@ jobs:
           exit $rc
           SH
       - name: Run 1 (full build expected)
+        if: env.RUN_JOB == 'true'
         run: bash /tmp/run_job.sh run1
       - name: Run 2 (incremental / no-op expected)
+        if: env.RUN_JOB == 'true'
         run: bash /tmp/run_job.sh run2
+      - name: Local Spark fallback (dimension tables with Delta features unsupported by deltalake)
+        run: python -m pip install --quiet pyspark==3.5.5 delta-spark==3.3.2
       - name: Gold v2 builds, row counts, dimensions
         if: always()
         run: python -I .github/profile/gold_v2_check.py data

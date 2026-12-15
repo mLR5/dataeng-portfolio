@@ -80,20 +80,63 @@ def data():
               "v2 sources:", len(json.loads(latest["gold/weatherapi_v2"]["source_ids_json"])))
     root = "gold/weatherapi_v2"
     try:
-        rows = sorted(load(f"{root}/dim_city"), key=lambda r: (r["city_id"], r["valid_from_utc"]))
-        print(f"== dim_city rows={len(rows)} current={sum(1 for r in rows if r['is_current'])}")
-        for r in rows:
-            print(f"  {r['city_id']} valid_from={r['valid_from_utc']} valid_to={r['valid_to_utc']} is_current={r['is_current']}")
-        per_city = Counter(r["city_id"] for r in rows if r["is_current"])
-        print("  cities with !=1 current row:", {c: n for c, n in per_city.items() if n != 1} or "none",
-              "cities without current row:", sorted({r["city_id"] for r in rows} - set(per_city)) or "none")
-        cond = load(f"{root}/dim_condition")
-        print("== dim_condition rows:", len(cond), "distinct (code,is_day):", len({(r["condition_code"], r["is_day"]) for r in cond}))
-        labels = load(f"{root}/_control/condition_label_counts")
-        print("== condition_label_counts rows:", len(labels), "distinct (code,is_day):",
-              len({(r["condition_code"], r["is_day"]) for r in labels}), "sum n:", sum(r["n"] for r in labels))
+        rows = load(f"{root}/dim_city")
+        cond, labels = load(f"{root}/dim_condition"), load(f"{root}/_control/condition_label_counts")
+        dims(rows, cond, labels)
     except Exception as error:
-        print(f"{root} tables unreadable: {type(error).__name__}")
+        message = str(error).replace(account, "<account>")
+        print(f"{root} dims unreadable with deltalake: {type(error).__name__}: {message[:400]}")
+        print("falling back to local Spark + delta-spark (read-only)")
+        dims(*dims_spark(f"{base}/{root}", account, key))
+
+def dims_spark(root, account, key):
+    from pyspark.sql import SparkSession
+    from delta import configure_spark_with_delta_pip
+    builder = (SparkSession.builder.master("local[2]").appName("gold-v2-check")
+               .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+               .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+               .config(f"spark.hadoop.fs.azure.account.key.{account}.dfs.core.windows.net", key)
+               .config("spark.ui.enabled", "false")
+               .config("spark.sql.session.timeZone", "UTC"))
+    spark = configure_spark_with_delta_pip(builder, extra_packages=["org.apache.hadoop:hadoop-azure:3.3.4"]).getOrCreate()
+    spark.sparkContext.setLogLevel("ERROR")
+    for name in ("dim_city", "dim_condition", "_control/condition_label_counts"):
+        d = spark.sql(f"DESCRIBE DETAIL delta.`{root}/{name}`").collect()[0].asDict()
+        props = {k: v for k, v in (d.get("properties") or {}).items() if "deletion" in k.lower() or "feature" in k.lower() or "columnMapping" in k}
+        print(f"  {name}: minReader={d.get('minReaderVersion')} minWriter={d.get('minWriterVersion')} features={d.get('tableFeatures')} files={d.get('numFiles')} props={props}")
+    load = lambda name: [r.asDict() for r in spark.read.format("delta").load(f"{root}/{name}").collect()]
+    return load("dim_city"), load("dim_condition"), load("_control/condition_label_counts")
+
+def dims(rows, cond, labels):
+    rows = sorted(rows, key=lambda r: (r["city_id"], r["valid_from_utc"]))
+    print(f"== dim_city rows={len(rows)} current={sum(1 for r in rows if r['is_current'])}")
+    tracked = [c for c in ("city_name", "country_name", "latitude", "longitude", "timezone", "hemisphere", "is_active") if rows and c in rows[0]]
+    by_city = {}
+    for r in rows:
+        by_city.setdefault(r["city_id"], []).append(r)
+    for city, versions in sorted(by_city.items()):
+        changed, max_delta = Counter(), 0.0
+        gaps = 0
+        for a, b in zip(versions, versions[1:]):
+            gaps += a["valid_to_utc"] != b["valid_from_utc"]
+            for c in tracked:
+                if a[c] != b[c]:
+                    changed[c] += 1
+                    if c in ("latitude", "longitude") and a[c] is not None and b[c] is not None:
+                        max_delta = max(max_delta, abs(a[c] - b[c]))
+        current = [v for v in versions if v["is_current"]]
+        print(f"  {city}: versions={len(versions)} current_rows={len(current)} contiguity_gaps={gaps}",
+              f"changed_attributes={dict(changed)} max_coord_step_deg={round(max_delta, 4)}")
+        shown = versions if len(versions) <= 8 else versions[:4] + versions[-3:]
+        for i, v in enumerate(shown):
+            if len(versions) > 8 and i == 4:
+                print(f"    ... {len(versions) - 7} versions not shown ...")
+            print(f"    valid_from={v['valid_from_utc']} valid_to={v['valid_to_utc']} is_current={v['is_current']}")
+    days = Counter(str(r["valid_from_utc"])[:7] for r in rows)
+    print("  versions by valid_from month:", dict(sorted(days.items())))
+    print("== dim_condition rows:", len(cond), "distinct (code,is_day):", len({(r["condition_code"], r["is_day"]) for r in cond}))
+    print("== condition_label_counts rows:", len(labels), "distinct (code,is_day):",
+          len({(r["condition_code"], r["is_day"]) for r in labels}), "sum n:", sum(r["n"] for r in labels))
 
 def uc(path):
     tables = json.load(open(path))
