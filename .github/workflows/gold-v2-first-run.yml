@@ -1,0 +1,103 @@
+name: Gold 2.0.0 first run validation
+
+on:
+  push:
+    branches: [validation/gold-v2-first-run]
+    paths: ['.github/workflows/gold-v2-first-run.yml', '.github/profile/gold_v2_check.py']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    environment: dev
+    env:
+      PROJECT: ${{ secrets.TF_VAR_PROJECT_NAME }}
+      ENVIRONMENT: ${{ secrets.TF_VAR_ENVIRONMENT }}
+      ACCOUNT: ${{ secrets.TF_VAR_STORAGE_ACCOUNT_NAME }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Authentication (masked)
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          for key in clientId clientSecret tenantId; do echo "::add-mask::$(jq -r ".$key" <<<"$AZURE_CREDENTIALS")"; done
+          sub=$(az account show --query id -o tsv); echo "::add-mask::$sub"
+          ws=$(az resource show -g "rg-$PROJECT-$ENVIRONMENT" -n "dbw-$PROJECT-$ENVIRONMENT" \
+                --resource-type Microsoft.Databricks/workspaces --only-show-errors -o json)
+          host=$(jq -r .properties.workspaceUrl <<<"$ws"); echo "::add-mask::$host"
+          key=$(az storage account keys list -n "$ACCOUNT" --only-show-errors --query "[0].value" -o tsv)
+          echo "::add-mask::$key"
+          {
+            echo "ARM_CLIENT_ID=$(jq -r .clientId <<<"$AZURE_CREDENTIALS")"
+            echo "ARM_CLIENT_SECRET=$(jq -r .clientSecret <<<"$AZURE_CREDENTIALS")"
+            echo "ARM_TENANT_ID=$(jq -r .tenantId <<<"$AZURE_CREDENTIALS")"
+            echo "DATABRICKS_HOST=https://$host"
+            echo "DATABRICKS_AZURE_RESOURCE_ID=$(jq -r .id <<<"$ws")"
+            echo "STORAGE_KEY=$key"
+            echo "SUB_ID=$sub"
+          } >> "$GITHUB_ENV"
+      - uses: databricks/setup-cli@v0.299.2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install --quiet deltalake==1.2.1 pyarrow==21.0.0
+      - name: Job definition (gold_build parameters)
+        run: |
+          job=$(databricks jobs list -o json | jq -r '.[] | select(.settings.name=="silver-weatherapi") | .job_id')
+          [ -n "$job" ] || { echo "job silver-weatherapi not found"; exit 1; }
+          echo "JOB=$job" >> "$GITHUB_ENV"
+          databricks jobs get "$job" -o json > /tmp/job.json
+          python -I .github/profile/gold_v2_check.py params /tmp/job.json
+          echo "== last 3 runs before validation"
+          databricks jobs list-runs --job-id "$job" --limit 3 -o json \
+            | jq -r '(if type=="array" then . else .runs // [] end)[] | "\(.start_time/1000|todate) \(.trigger) \(.state.life_cycle_state)/\(.state.result_state // "-") \((.run_duration // 0)/60000|floor) min"'
+      - name: Write run helper
+        run: |
+          cat > /tmp/run_job.sh <<'SH'
+          set -u
+          label=$1
+          # max_concurrent_runs = 1: wait for any active run (e.g. the scheduled one) first.
+          for i in $(seq 1 60); do
+            active=$(databricks jobs list-runs --job-id "$JOB" --active-only -o json | jq '(if type=="array" then . else .runs // [] end) | length')
+            [ "$active" = "0" ] && break
+            echo "active run in progress, waiting ($i)"; sleep 60
+          done
+          rc=0
+          databricks jobs run-now "$JOB" --timeout 120m -o json > "/tmp/$label.json" 2> "/tmp/$label.err" || rc=$?
+          echo "run-now exit code: $rc"
+          [ "$rc" = "0" ] || tail -n 5 "/tmp/$label.err"
+          run_id=$(jq -r '.run_id // empty' "/tmp/$label.json" 2>/dev/null)
+          if [ -z "$run_id" ]; then
+            run_id=$(databricks jobs list-runs --job-id "$JOB" --limit 1 -o json | jq -r '(if type=="array" then . else .runs end)[0].run_id')
+          fi
+          databricks jobs get-run "$run_id" -o json > "/tmp/$label.json"
+          python -I .github/profile/gold_v2_check.py run "/tmp/$label.json" "$label"
+          while read -r task_run task_key; do
+            [ -n "$task_run" ] || continue
+            echo "== failed task $task_key"
+            databricks jobs get-run-output "$task_run" -o json > /tmp/out.json || continue
+            jq -r '"error: " + (.error // "-")' /tmp/out.json
+            jq -r '.error_trace // ""' /tmp/out.json | tail -n 40
+          done < "/tmp/$label.json.failed"
+          exit $rc
+          SH
+      - name: Run 1 (full build expected)
+        run: bash /tmp/run_job.sh run1
+      - name: Run 2 (incremental / no-op expected)
+        run: bash /tmp/run_job.sh run2
+      - name: Gold v2 builds, row counts, dimensions
+        if: always()
+        run: python -I .github/profile/gold_v2_check.py data
+      - name: Unity Catalog gold tables
+        if: always()
+        run: |
+          catalog=$(printf '%s_%s' "$PROJECT" "$ENVIRONMENT" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9_]/_/g')
+          databricks tables list "$catalog" gold -o json \
+            | jq '[.[]|{name,table_type,loc:((.storage_location // "")|split(".net/")[1])}]' > /tmp/uc.json
+          python -I .github/profile/gold_v2_check.py uc /tmp/uc.json
