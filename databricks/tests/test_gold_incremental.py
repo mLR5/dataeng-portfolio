@@ -95,33 +95,32 @@ def _paris(rows):
             for r in rows if r.city_id == "fr_paris"]
 
 
-def test_scd2_unchanged_attributes_create_no_version(spark):
+REF = gold.GOLD_CITY_REFERENCE_COORDINATES
+
+
+def test_scd2_unchanged_registry_keeps_one_version_per_city(spark):
     instants = [T0 + timedelta(hours=h) for h in range(4)]
     rows = _history(spark, [("fr_paris", at, 48.8667, 2.3333) for at in instants])
-    assert _paris(rows) == [
-        (_naive(ORIGIN), _naive(T0), False, None, None),
-        (_naive(T0), None, True, 48.8667, 2.3333),
-    ]
+    assert _paris(rows) == [(_naive(ORIGIN), None, True, *REF["fr_paris"])]
     london = [r for r in rows if r.city_id == "gb_london"]
-    assert [(r.valid_from_utc, r.is_current, r.latitude) for r in london] == [(_naive(ORIGIN), True, None)]
+    assert [(r.valid_from_utc, r.is_current, r.latitude, r.longitude) for r in london] == [
+        (_naive(ORIGIN), True, *REF["gb_london"])]
+    assert len(rows) == 3
 
 
-def test_scd2_coordinate_change_and_return_create_versions_with_distinct_keys(spark):
-    at = [T0 + timedelta(hours=h) for h in range(5)]
-    rows = _history(spark, [
-        ("fr_paris", at[0], 48.8667, 2.3333), ("fr_paris", at[1], 48.8667, 2.3333),
-        ("fr_paris", at[2], 48.8567, 2.3333), ("fr_paris", at[3], 48.8667, 2.3333),
-    ], instants=[at[4]])  # A collection without a valid Paris row keeps the coordinates.
-    assert _paris(rows) == [
-        (_naive(ORIGIN), _naive(at[0]), False, None, None),
-        (_naive(at[0]), _naive(at[2]), False, 48.8667, 2.3333),
-        (_naive(at[2]), _naive(at[3]), False, 48.8567, 2.3333),
-        (_naive(at[3]), None, True, 48.8667, 2.3333),
-    ]
-    paris = [r for r in rows if r.city_id == "fr_paris"]
-    assert [r.city_sk for r in paris] == [gold.gold_city_sk("fr_paris", v) for v in (ORIGIN, at[0], at[2], at[3])]
-    assert len({r.city_sk for r in rows}) == len(rows)
-    assert {r.first_collected_at_utc for r in paris} == {_naive(at[0])}
+def test_scd2_provider_coordinates_never_open_a_version(spark):
+    """2.0.0 defect: provider points alternating per collection made ~1 version each."""
+    points = {"be_brussels": [(50.8333, 4.3333), (50.85, 4.35), (50.8167, 4.3667), (50.8333, 4.7333)],
+              "fr_paris": [(48.8667, 2.3333), (48.8567, 2.3333), (48.8833, 2.35)],
+              "gb_london": [(51.5171, -0.1062), (51.5, -0.1167)]}
+    at = [T0 + timedelta(hours=h) for h in range(48)]
+    data = [(city, moment, *coords[index % len(coords)])
+            for city, coords in points.items() for index, moment in enumerate(at)]
+    rows = _history(spark, data)
+    assert [(r.city_id, r.valid_from_utc, r.is_current, r.latitude, r.longitude) for r in rows] == [
+        (city, _naive(ORIGIN), True, *REF[city]) for city in sorted(REF)]
+    assert {r.city_sk for r in rows} == {gold.gold_city_sk(city, ORIGIN) for city in REF}
+    assert {r.city_id: r.first_collected_at_utc for r in rows} == {city: _naive(at[0]) for city in REF}
 
 
 def test_scd2_is_deterministic_whatever_the_input_order(spark):
@@ -131,7 +130,7 @@ def test_scd2_is_deterministic_whatever_the_input_order(spark):
     assert _history(spark, data) == _history(spark, list(reversed(data)))
 
 
-def test_scd2_rounds_coordinates_to_four_decimals(spark):
+def test_location_ledger_rounds_coordinates_to_four_decimals(spark):
     noisy = [
         _row(gold.OBSERVATION_TABLE, ingestion_id="a", collected_at_utc=T0, observed_at_utc=T0,
              latitude=48.86670000001, longitude=2.33329999999, temperature_c=1.0),
@@ -141,7 +140,7 @@ def test_scd2_rounds_coordinates_to_four_decimals(spark):
     inputs = _inputs(spark, observation_snapshots=noisy)
     assert {(r.latitude, r.longitude) for r in gold._gold_city_locations(inputs).collect()} == {(48.8667, 2.3333)}
     paris = [r for r in gold._gold_dim_city(spark, inputs).collect() if r.city_id == "fr_paris"]
-    assert len(paris) == 2  # origin + one version, the noise is not a change
+    assert [(r.latitude, r.longitude) for r in paris] == [REF["fr_paris"]]
 
 
 def test_scd2_registry_change_versions_at_first_collection_after_its_effective_instant(spark, monkeypatch):
@@ -150,28 +149,42 @@ def test_scd2_registry_change_versions_at_first_collection_after_its_effective_i
         ("fr_paris", T0 + timedelta(minutes=30), {"is_active": False}),))
     rows = _history(spark, [("fr_paris", a, 48.8667, 2.3333) for a in at])
     paris = [r for r in rows if r.city_id == "fr_paris"]
-    assert [(r.valid_from_utc, r.is_active) for r in paris] == [
-        (_naive(ORIGIN), True), (_naive(at[0]), True), (_naive(at[1]), False)]
-    assert paris[-1].is_current and paris[1].valid_to_utc == _naive(at[1])
+    assert [(r.valid_from_utc, r.is_active) for r in paris] == [(_naive(ORIGIN), True), (_naive(at[1]), False)]
+    assert paris[-1].is_current and paris[0].valid_to_utc == _naive(at[1])
 
 
-def test_scd2_history_compatibility_allows_appending_only(spark):
+def test_scd2_reviewed_reference_point_change_opens_a_version(spark, monkeypatch):
+    at = [T0 + timedelta(hours=h) for h in range(3)]
+    monkeypatch.setattr(gold, "GOLD_CITY_REGISTRY_CHANGES", (
+        ("be_brussels", at[2], {"latitude": 50.85, "longitude": 4.35}),))
+    rows = _history(spark, [("be_brussels", a, 50.8333, 4.3333) for a in at])
+    brussels = [r for r in rows if r.city_id == "be_brussels"]
+    assert [(r.valid_from_utc, r.latitude, r.longitude, r.is_current) for r in brussels] == [
+        (_naive(ORIGIN), *REF["be_brussels"], False), (_naive(at[2]), 50.85, 4.35, True)]
+    assert [r.city_sk for r in brussels] == [gold.gold_city_sk("be_brussels", v) for v in (ORIGIN, at[2])]
+
+
+def test_scd2_history_compatibility_allows_appending_only(spark, monkeypatch):
+    monkeypatch.setattr(gold, "GOLD_CITY_REGISTRY_CHANGES", (
+        ("fr_paris", T0 + timedelta(minutes=20), {"is_active": False}),))
     at = [T0 + timedelta(hours=h) for h in range(3)]
     base = [("fr_paris", at[0], 48.8667, 2.3333), ("fr_paris", at[1], 48.8667, 2.3333)]
-    before = gold.gold_city_history(spark, _locations(spark, base), _collections(spark, at[:2]))
     consumed = _collections(spark, at[:2])
-    appended = base + [("fr_paris", at[2], 48.8567, 2.3333)]
+    before = gold.gold_city_history(spark, _locations(spark, base), consumed)
+    # New collections, even with another provider point, append nothing to the history.
+    appended = base + [("fr_paris", at[2], 48.8567, 2.4)]
     after = gold.gold_city_history(spark, _locations(spark, appended), _collections(spark, at))
     assert gold.gold_city_history_compatible(before, after, consumed)
-    # A late collection between two consumed ones with other coordinates rewrites history.
-    late = base + [("fr_paris", T0 + timedelta(minutes=30), 48.8567, 2.3333)]
-    rewritten = gold.gold_city_history(spark, _locations(spark, late),
-                                       _collections(spark, at[:2] + [T0 + timedelta(minutes=30)]))
+    # A late collection after the effective instant moves the version start: rewrite.
+    late_at = T0 + timedelta(minutes=30)
+    late = base + [("fr_paris", late_at, 48.8667, 2.3333)]
+    rewritten = gold.gold_city_history(spark, _locations(spark, late), _collections(spark, at[:2] + [late_at]))
     assert not gold.gold_city_history_compatible(before, rewritten, consumed)
 
 
-def test_city_sk_resolves_the_version_valid_at_the_instant(spark):
+def test_city_sk_resolves_the_version_valid_at_the_instant(spark, monkeypatch):
     at = [T0, T0 + timedelta(hours=2)]
+    monkeypatch.setattr(gold, "GOLD_CITY_REGISTRY_CHANGES", (("fr_paris", at[1], {"is_active": False}),))
     history = gold.gold_city_history(spark, _locations(spark, [
         ("fr_paris", at[0], 48.8667, 2.3333), ("fr_paris", at[1], 48.8567, 2.3333)]), _collections(spark, at))
     facts = gold.gold_canonical_observations(_inputs(spark, observation_snapshots=[
@@ -179,8 +192,25 @@ def test_city_sk_resolves_the_version_valid_at_the_instant(spark):
              observed_at_utc=T0 + timedelta(hours=h), temperature_c=1.0) for h in range(4)])[gold.OBSERVATION_TABLE])
     resolved = gold.gold_resolve_city_sk(facts, history, "collected_at_utc", "fact_observation_hourly")
     keys = {r.ingestion_id: r.city_sk for r in resolved.collect()}
-    assert keys == {"i0": gold.gold_city_sk("fr_paris", at[0]), "i1": gold.gold_city_sk("fr_paris", at[0]),
+    assert keys == {"i0": gold.gold_city_sk("fr_paris", ORIGIN), "i1": gold.gold_city_sk("fr_paris", ORIGIN),
                     "i2": gold.gold_city_sk("fr_paris", at[1]), "i3": gold.gold_city_sk("fr_paris", at[1])}
+
+
+def test_reference_points_match_the_bronze_queries_and_the_silver_bounds():
+    """The reference point is what the collector asks WeatherAPI for."""
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[2] / "functions" / "shared" / "config.py"
+    spec = importlib.util.spec_from_file_location("bronze_config_for_gold_test", path)
+    config = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(config)
+    by_query = {gold.city_by_query(query).city_id: tuple(map(float, value.split(",")))
+                for query, value in config.CITY_QUERIES.items()}
+    assert by_query == REF
+    for city in gold.CITIES:
+        latitude, longitude = REF[city.city_id]
+        assert city.latitude_bounds[0] <= latitude <= city.latitude_bounds[1]
+        assert city.longitude_bounds[0] <= longitude <= city.longitude_bounds[1]
 
 
 # --- dim_condition SCD 1 ------------------------------------------------------------
@@ -305,7 +335,10 @@ def test_registration_refuses_to_drop_a_managed_gold_table(monkeypatch):
 
 
 def test_real_captures_carry_identical_four_decimal_coordinates():
-    """Measured on the two real-derived captures: no coordinate drift between them."""
+    """Measured on the two real-derived captures: no coordinate drift between them.
+
+    This is why the 2.0.0 coordinate versions stayed invisible in tests; the drift
+    case is covered by test_scd2_provider_coordinates_never_open_a_version."""
     from conftest import real_sources, silver_rules
     seen = {}
     for blob, raw in real_sources():

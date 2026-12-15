@@ -51,10 +51,11 @@ def _gold_city_registry(spark):
         "be_brussels": ("Bruxelles", "Belgium"),
     }
     return spark.createDataFrame([
-        (city.city_id, *labels[city.city_id], city.timezone,
+        (city.city_id, *labels[city.city_id], *GOLD_CITY_REFERENCE_COORDINATES[city.city_id], city.timezone,
          "north" if sum(city.latitude_bounds) >= 0 else "south", True)
         for city in CITIES
-    ], "city_id string, city_name string, country_name string, timezone string, hemisphere string, is_active boolean")
+    ], "city_id string, city_name string, country_name string, latitude double, longitude double, "
+       "timezone string, hemisphere string, is_active boolean")
 
 
 def _gold_city_aliases(spark):
@@ -104,15 +105,17 @@ def _gold_city_sk_column(city_id, valid_from):
 
 
 def gold_city_history(spark, locations, collections):
-    """dim_city SCD 2 from the location ledger and the collection instants.
+    """dim_city SCD 2 from the reviewed registry and the collection instants.
 
     Deterministic for a given set of ingestions, whatever their arrival order:
-    full and incremental builds derive the same history from the same ledger.
-    For each city and each collection instant the tracked attributes are the
-    registry values in force at that instant (GOLD_CITY_REGISTRY_CHANGES) and the
-    last validated coordinates at or before it. A new version starts at the first
-    instant whose tracked tuple differs from the previous one; the first version
-    starts at GOLD_CITY_VALID_FROM_ORIGIN, before any validated coordinate.
+    full and incremental builds derive the same history. For each city and each
+    collection instant the tracked attributes are the registry values in force at
+    that instant, reference coordinates included (GOLD_CITY_REGISTRY_CHANGES).
+    Coordinates returned by WeatherAPI never open a version: they vary between
+    nearby provider points from one collection to the next. A new version starts
+    at the first instant whose tracked tuple differs from the previous one; the
+    first version starts at GOLD_CITY_VALID_FROM_ORIGIN. The location ledger only
+    supplies collection instants and first_collected_at_utc.
     """
     origin = gold_timestamp_literal(GOLD_CITY_VALID_FROM_ORIGIN)
     registry = _gold_city_registry(spark)
@@ -120,16 +123,8 @@ def gold_city_history(spark, locations, collections):
                 .unionByName(locations.select("collected_at_utc"))
                 .unionByName(spark.range(1).select(origin.alias("collected_at_utc")))
                 .distinct().withColumnRenamed("collected_at_utc", "_instant"))
-    per_instant = (locations.withColumn("_rank", F.row_number().over(
-                       Window.partitionBy("city_id", "collected_at_utc").orderBy("ingestion_id", "latitude", "longitude")))
-                   .where("_rank = 1")
-                   .select("city_id", F.col("collected_at_utc").alias("_instant"),
-                           F.struct("latitude", "longitude").alias("_seen")))
-    stream = registry.crossJoin(instants).join(per_instant, ["city_id", "_instant"], "left")
+    stream = registry.crossJoin(instants)
     by_time = Window.partitionBy("city_id").orderBy("_instant")
-    stream = stream.withColumn("_coords", F.last("_seen", ignorenulls=True).over(
-        by_time.rowsBetween(Window.unboundedPreceding, Window.currentRow)))
-    stream = stream.withColumn("latitude", F.col("_coords.latitude")).withColumn("longitude", F.col("_coords.longitude"))
     for city_id, effective, changes in sorted(GOLD_CITY_REGISTRY_CHANGES, key=lambda item: (item[1], item[0])):
         if set(changes) - set(GOLD_CITY_TRACKED_ATTRIBUTES) - {"hemisphere"}:
             raise ValueError("GOLD_CITY_REGISTRY_CHANGES may only change tracked attributes")
