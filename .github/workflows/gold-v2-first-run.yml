@@ -96,6 +96,12 @@ jobs:
       - name: Run 2 (incremental / no-op expected)
         if: env.RUN_JOB == 'true'
         run: bash /tmp/run_job.sh run2
+      # Dimension tables carry the v2Checkpoint reader feature, unsupported by
+      # deltalake 1.2.1; Spark 3.5 needs Java 17 (the runner default is newer).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - name: Local Spark fallback (dimension tables with Delta features unsupported by deltalake)
         run: python -m pip install --quiet pyspark==3.5.5 delta-spark==3.3.2
       - name: Gold v2 builds, row counts, dimensions
