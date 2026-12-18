@@ -1,0 +1,253 @@
+# Gold WeatherAPI : analyse exploratoire et tableaux de bord
+
+Analyse du Gold publié, préalable à la consommation BI. Elle établit ce que les
+données permettent de montrer, leurs limites, et en déduit quatre tableaux de bord.
+
+- **Source** : dernier build Gold achevé, versions Delta épinglées par son
+  manifeste. Au 18 décembre 2026, c'est le build 4 de la racine 2.0.0
+  (`gold/weatherapi_v2`, incrémental de 02:04 UTC). La racine 2.1.0
+  (`gold/weatherapi_v2_1`) sera créée au premier run du job après le merge de la
+  PR #20. Les faits météo sont identiques entre 2.0.0 et 2.1.0 ; seules les
+  versions de `dim_city` diffèrent. L'analyse joint donc les villes par `city_id`,
+  jamais par `city_sk`.
+- **Outil** : [gold_eda.py](../.github/profile/gold_eda.py), lancé par le workflow en
+  lecture seule [eda-gold.yml](../.github/workflows/eda-gold.yml) (delta-rs 1.7.0
+  et DuckDB). Il n'imprime que des agrégats : ni chemin, ni clé, ni identifiant de
+  collecte ou de blob.
+- **Résultats bruts** : [eda/gold-eda-2026-12-18.txt](eda/gold-eda-2026-12-18.txt).
+  Les références entre crochets, comme [E4], renvoient aux requêtes de ce fichier.
+
+## 1. Ce que contient le Gold
+
+| Table | Lignes | Période |
+| --- | ---: | --- |
+| `dim_collection` | 7 998 | 19/01/2026 15:40 → 18/12/2026 02:00 UTC |
+| `fact_collection_city` | 23 994 | 3 villes × collectes |
+| `fact_observation_hourly` | 17 183 | 19/01/2026 → 18/12/2026 |
+| `fact_forecast_hourly` | 1 029 335 | cibles jusqu'au 20/12/2026 |
+| `fact_forecast_hourly_error` | 1 012 747 | 98,9 % des prévisions dont la cible est passée [E3] |
+| `fact_forecast_daily` | 52 071 | délais -1 à 2 jours |
+| `fact_forecast_daily_error` | 47 892 | 92,6 % des prévisions éligibles [F5] |
+| `dim_city` | 1 698 versions en 2.0.0 | 3 villes ; 3 lignes attendues en 2.1.0 |
+
+Les 1 698 versions de `dim_city` sont le défaut corrigé par la 2.1.0 (alternance
+des coordonnées renvoyées par le fournisseur). **Un tableau de bord doit lire la
+racine 2.1.0**, sinon tout filtre ou toute jointure sur `city_sk` est faux.
+
+## 2. Collectes et couverture
+
+- **Cadence horaire stable** depuis février : 24 collectes par jour en médiane,
+  intervalle médian et p95 de 60 min. Le plus long trou est de 3,3 h, le
+  19 janvier, au démarrage [B3, B5]. Aucune heure UTC n'est sous-représentée [B6].
+- **Paris et Bruxelles** : couverture horaire des observations de 99,0 % et 98,4 %
+  sur 11 mois [C1]. Depuis mars, seul le 30 mai est incomplet ; janvier et février
+  sont partiels (en février, 13 jours complets à Paris, 12 à Bruxelles) [C2]. Le plus long trou
+  d'observation est de 6 h (22–23 février, les deux villes) [C3].
+- **Londres** : données valides seulement **depuis le 19 octobre 2026**. Avant cette
+  date, la requête `Londres` se résolvait en Argentine et les réponses sont
+  rejetées (`location_rejected`) [B7]. Couverture de 100 % depuis.
+- **Statut des publications** : `partial` jusqu'au 19 octobre, à cause de Londres,
+  puis `success`. Le statut d'une publication ne mesure donc pas la santé d'une
+  ville : il faut lire `fact_collection_city` [B1, B7].
+- **Complétude des réponses** : 99,9 % des créneaux horaires prévus attendus sont
+  présents [B8]. Les lignes rejetées se concentrent en mars (199), mai (5) et
+  octobre (88) ; les chemins inconnus (160) datent tous de janvier (format
+  historique) [B9].
+- L'observation canonique est prise 15 min après l'heure (p50 et p90), avec un
+  maximum de 30 min [C4].
+
+## 3. Météo observée
+
+Profils mensuels [D2], cycle diurne [D3], journées remarquables [H9] :
+
+| | Paris | Bruxelles | Londres (oct.–déc.) |
+| --- | --- | --- | --- |
+| Température moyenne | 15,7 °C | 13,4 °C | 8,8 °C |
+| Extrêmes horaires | -1,5 / 40,3 °C (24/06) | -3,6 / 38,7 °C (14/08) | 0,8 / 16,2 °C |
+| Jours ≥ 30 °C | 54 (dont 19 en juillet) | 25 | 0 |
+| Jours de gel (min < 0 °C) | 4 | 9 (+1 artefact le 17 août) | 0 |
+| Amplitude journalière moyenne | 9,5 °C | 8,9 °C | 4,7 °C |
+| Jours avec précipitation ≥ 1 mm (échantillonnée) | 81 / 315 | 100 / 311 | 23 / 59 |
+
+- **Saisonnalité marquée** : moyenne mensuelle de 6,5 °C (décembre) à 24,5 °C
+  (juillet) à Paris. Juillet est très sec : 3,4 mm échantillonnés à Paris et
+  4,4 mm à Bruxelles.
+- **Cycle diurne** : le maximum moyen arrive vers 17 h locale et le minimum vers
+  7 h, l'humidité suit l'inverse [D3].
+- **Paris et Bruxelles sont très corrélées** (r = 0,96 sur 7 804 heures communes),
+  Bruxelles étant en moyenne 2,4 °C plus fraîche [D8]. Une vue comparative
+  apporte peu entre ces deux villes ; l'écart de niveau est plus parlant.
+- **Conditions** : nuageux 38 %, dégagé 35–38 %, pluie 18–22 % à Paris et
+  Bruxelles ; Londres est plus couverte (48 %) [D4, D5].
+- **Vent** : sud-ouest dominant à Bruxelles (17 km/h en moyenne dans ce secteur),
+  sud-ouest et nord-est à parts égales à Paris. Rafales maximales de 92 km/h à
+  Bruxelles et 84 km/h à Paris, en octobre [D2, D9].
+- **Métriques disponibles** : température, ressenti, humidité, pression, vent,
+  rafales, direction, précipitation, nébulosité, UV, visibilité. Les dérivées
+  (point de rosée, wet-bulb, indice de chaleur) n'existent que dans les
+  prévisions. La visibilité plafonne à 10 km chez le fournisseur [D1].
+
+## 4. Qualité des prévisions
+
+### Température horaire
+
+| Échéance | MAE | Biais | RMSE | \|erreur\| ≤ 1 °C |
+| --- | ---: | ---: | ---: | ---: |
+| 0–6 h | 1,02 °C | -0,07 | 1,54 | 63 % |
+| 6–12 h | 1,11 °C | -0,08 | 1,81 | 61 % |
+| 12–24 h | 1,17 °C | -0,09 | 1,89 | 59 % |
+| 24–48 h | 1,28 °C | -0,12 | 2,02 | 55 % |
+| 48–72 h | 1,47 °C | -0,20 | 2,24 | 49 % |
+
+[E4, E8] L'erreur croît lentement (0,98 °C à 1 h, 1,53 °C vers 60 h).
+
+- **La saison pèse plus que l'échéance** : à 12–24 h, la MAE vaut 1,5 à 1,9 °C en
+  été et 0,5 à 0,7 °C en novembre–décembre [E6]. Une comparaison doit donc se
+  faire à période égale.
+- **Les villes ne se comparent que sur une période commune.** Sur l'ensemble de
+  l'historique, Londres paraît deux fois plus précise, mais elle n'a que des mois
+  d'hiver. Depuis le 19 octobre, la MAE à 0–6 h vaut 0,52 °C (Londres), 0,52 °C
+  (Bruxelles) et 0,65 °C (Paris) [H7].
+- **Révision des prévisions** : entre l'émission à 48–72 h et celle à 0–6 h, une même
+  cible change en moyenne de 0,85 °C à Paris et Bruxelles (p90 de 1,8 °C) [H8].
+  Chaque heure cible reçoit 58 émissions en moyenne [E2] : les vues « dernière
+  prévision » sont indispensables.
+
+### Les observations ont une heure de retard
+
+La prévision pour l'heure H est plus proche de l'observation rattachée à H+1 que
+de celle rattachée à H. À 0–6 h, la MAE passe de 1,02 °C à **0,77 °C** avec ce
+décalage d'une heure ; elle remonte à 1,16 °C avec deux heures [H5]. Le meilleur
+décalage est +1 h pour les trois villes, **en hiver comme en été** [H13] : ce n'est
+donc pas une erreur de fuseau ou de changement d'heure, qui varierait avec la
+saison. Les conditions « courantes » du fournisseur décrivent un état antérieur
+d'environ une heure.
+
+Ce décalage produit le biais diurne observé : prévision trop chaude en matinée
+(+0,9 °C vers 11 h) et trop froide en soirée (-1,1 °C vers 21 h). L'effet est
+maximal en été, quand la température varie le plus vite [E7, H6].
+
+Conséquence : `fact_forecast_hourly_error` surestime l'erreur à courte échéance.
+Avec l'alignement, la MAE à 0–6 h baisse d'un quart toutes villes confondues
+(1,02 → 0,77 °C), de 13 à 28 % à Paris et Bruxelles selon la saison, et de moitié
+à Londres (0,50 → 0,25 °C) [H13]. Ce point doit être tranché
+avant d'afficher un indicateur de précision (voir § 6).
+
+### Pluie
+
+- **Probabilité de pluie sous-estimée en zone intermédiaire** : à 40–59 % annoncés,
+  il pleut à l'heure cible dans 78 % des cas ; à 20–39 %, dans 40 % des cas.
+  À 0 %, il pleut encore 11 % du temps [E10]. Le constat est le même pour les trois
+  villes [H12]. La vérité utilisée (`precipitation_mm > 0` de l'observation)
+  porte elle aussi le retard d'une heure.
+- Score de Brier : 0,11 à 0–6 h et 0,16 à 48–72 h, soit un gain de 41 % puis de
+  20 % sur la climatologie [E11].
+- Le drapeau quotidien `will_it_rain` est fiable dans un sens : 99 % des jours
+  annoncés pluvieux le sont. En revanche, 46 % des jours annoncés secs ont tout de
+  même une précipitation échantillonnée [F6].
+
+### Températures quotidiennes
+
+MAE à J+1 : minimum 0,88 à 0,93 °C, maximum 1,0 à 1,1 °C (Paris, Bruxelles) ;
+0,4 à 0,5 °C à Londres [F3, F4]. Le minimum prévu est trop chaud à Paris
+(+0,4 °C) et le maximum trop froid (-0,3 °C) : la prévision écrase l'amplitude. Les
+extrêmes observés sont des échantillons horaires et sous-estiment eux-mêmes
+l'amplitude réelle, ce qui rend l'écart réel au moins aussi grand. 7 prévisions
+quotidiennes (Paris, 18 février) ont une moyenne supérieure au maximum [H11].
+
+## 5. Anomalies relevées
+
+| Constat | Détail | Traitement proposé |
+| --- | --- | --- |
+| Incident fournisseur du 17 août 2026 | De 06:00 à 16:00 UTC, observations et prévisions récentes de Paris et Bruxelles valent environ 0 °C (normale : 20–24 °C). Les prévisions plus anciennes restent normales. Retour normal à 17:00 [H14, H15] | Marquer les 22 heures ; les exclure des indicateurs de précision et des records. Ce sont les 10 plus grosses erreurs du fait horaire (30,4 °C) [E9] |
+| Pic isolé du 29 juillet, Bruxelles | 21,9 °C entre 31,5 et 35 °C, prévision proche 34,1 [H2] | Même marquage |
+| Vague de chaleur des 13–14 août, Bruxelles | 37,4–38,7 °C pendant 7 h, 12 °C au-dessus de la normale glissante [H14] | Plausible (Paris atteint 39,6 °C en août) : conserver, sans marquage |
+| Code de condition 1036 « Brume de fumée » | 87 heures en catégorie `unknown` [H10] | Ajouter le code à la catégorie `fog` dans `gold_dimensions.py` |
+| Statut de publication `partial` jusqu'au 19 octobre | Causé uniquement par le rejet de Londres [B1, B7] | Ne pas l'utiliser comme indicateur de santé |
+| Aucune incohérence physique | Humidité, nébulosité, rafales ≥ vent, pression, plages de température [D10] | — |
+
+Sans les pics isolés, la RMSE ne baisse que de 1,54 à 1,49 °C à 0–6 h [H4]. Le
+bloc du 17 août n'est pas retiré par cette détection, qui ne repère que ses bords :
+son poids reste à mesurer une fois les heures marquées.
+
+## 6. Tableaux de bord proposés
+
+Quatre pages, chacune déduite d'un usage que les données permettent réellement.
+
+### A. Météo actuelle et prévisions (usage quotidien)
+
+- **Tuiles par ville** : température et ressenti, condition (libellé et icône par
+  catégorie), humidité, vent et rafales, UV. Afficher l'heure de l'observation et
+  son âge : l'observation a déjà environ une heure de retard sur l'heure affichée.
+- **72 prochaines heures** : courbe de température et barres de probabilité de pluie
+  par ville, depuis la dernière émission.
+- **3 jours** : min/max, probabilité de pluie, lever et coucher du soleil
+  (disponibles sur 99,9 % des prévisions quotidiennes [F7]).
+- Sources : `v_current_weather`, `v_latest_forecast_hourly`,
+  `v_latest_forecast_daily`, déjà conçues sur `codex/gold-dashboard-data`.
+- Libeller la probabilité de pluie comme celle du fournisseur : elle sous-estime
+  le risque entre 20 et 60 %.
+
+### B. Climat observé (historique)
+
+- Températures mensuelles par ville (moyenne avec bande min–max), cycle diurne en
+  carte de chaleur (heure locale × mois), précipitations mensuelles et jours
+  pluvieux, compteurs de journées remarquables (≥ 30 °C, gel, rafales ≥ 60 km/h),
+  répartition des conditions, rose des vents.
+- Source : `agg_city_daily` (clé ville × date locale, avec couverture et
+  `is_complete`) ; carte de chaleur depuis `fact_observation_hourly`.
+- Garde-fous visibles : Londres depuis le 19 octobre seulement, janvier–février
+  incomplets, précipitation échantillonnée et non cumulée, jours incomplets exclus
+  des records.
+
+### C. Fiabilité des prévisions
+
+- MAE et biais par échéance (1–72 h), par ville **sur période commune**, MAE
+  mensuelle (effet saison), biais par heure locale × saison, diagramme de
+  fiabilité de la pluie et score de Brier par échéance, erreurs min/max à J0–J2,
+  révision des prévisions entre J-3 et H-6.
+- Source : nouvel agrégat `agg_forecast_skill` (ville × date locale cible ×
+  tranche d'échéance : n, somme des erreurs, des erreurs absolues et des carrés).
+  Il garde la page rapide sans parcourir le million de lignes du fait horaire.
+- Prérequis : décider du traitement du retard d'une heure et marquer l'incident
+  du 17 août (§ 7).
+
+### D. Santé du pipeline et qualité des données
+
+- Collectes par jour (24 attendues) et plus longs intervalles, statut par ville et
+  par mois, complétude des créneaux horaires (99,9 %), couverture des observations
+  par ville et par jour, part des erreurs quotidiennes publiées (92,6 %), lignes
+  rejetées et chemins inconnus par mois, anomalies marquées, fraîcheur du dernier
+  build Gold et nombre de versions de `dim_city` (3 attendues).
+- Sources : `dim_collection`, `fact_collection_city`, `fact_observation_hourly`,
+  `_control/builds`. Aucune nouvelle table n'est nécessaire.
+
+## 7. Décisions ouvertes et suite
+
+1. **Retard d'une heure des observations** : vérifier sur un Bronze brut que le
+   Silver associe bien `current.last_updated_epoch` et `forecast.hour.time_epoch`.
+   Si c'est le cas, c'est une caractéristique du fournisseur. Il faudra alors
+   choisir entre afficher l'erreur brute avec une note, ou ajouter une erreur
+   alignée à +1 h dans un fait versionné.
+2. **Marquage des anomalies** : liste de contrôle revue (comme le registre des
+   villes) ou règle automatique (écart ≥ 12 °C à la normale glissante sur plusieurs
+   heures consécutives) ; jamais de suppression des faits.
+3. **Outil** : Databricks AI/BI (lecture directe d'Unity Catalog, sans export) ou
+   Power BI. Les pages ci-dessus sont indépendantes de ce choix.
+4. **Couche de lecture** : reprendre `agg_city_daily` et les trois vues de
+   `codex/gold-dashboard-data` (écrites pour Gold 1.0.0) sur la racine 2.1.0 et le
+   chargement incrémental, puis ajouter `agg_forecast_skill`.
+5. Catégoriser le code 1036 (`fog`).
+
+## Relancer l'analyse
+
+Pousser une modification de `.github/profile/gold_eda.py` sur la branche de
+travail déclarée dans le workflow, ou le lancer manuellement depuis Actions
+(`workflow_dispatch`, une fois le workflow sur `main`). Les tableaux sont dans le
+log de l'étape « Explore Gold », et la copie JSON dans l'artefact `gold-eda`. Le
+script lit `gold/weatherapi_v2_1` dès qu'un build 2.1.0 existe, sinon
+`gold/weatherapi_v2`.
+
+Test local sur un Gold synthétique : définir `GOLD_ROOT` vers une racine Delta
+locale contenant `_control/builds` et les dix tables, puis exécuter
+`python -I .github/profile/gold_eda.py`.

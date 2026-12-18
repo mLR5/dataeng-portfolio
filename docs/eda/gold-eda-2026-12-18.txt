@@ -1,0 +1,992 @@
+######## LOAD
+INFO Gold root candidate 0 not readable (TableNotFoundError)
+INFO Gold 2.0.0, build 4 of 4, completed 2026-12-18 02:04:52.497625+00:00, mode incremental, root candidate 1
+INFO load dim_city: 1698 rows
+INFO load dim_date: 336 rows
+INFO load dim_condition: 76 rows
+INFO load dim_collection: 7998 rows
+INFO load fact_collection_city: 23994 rows
+INFO load fact_observation_hourly: 17183 rows
+INFO load fact_forecast_hourly: 1029335 rows
+INFO load fact_forecast_hourly_error: 1012747 rows
+INFO load fact_forecast_daily: 52071 rows
+INFO load fact_forecast_daily_error: 47892 rows
+
+######## A. INVENTORY
+-- A1 dim_city (current versions, all versions)
+city_name | country_name | timezone | hemisphere | versions | first_collected_at_utc | is_active
+Bruxelles | Belgium | Europe/Brussels | north | 752 | 2026-01-19T15:40:35.213168+00:00 | True
+Londres | United Kingdom | Europe/London | north | 479 | 2026-10-19T11:13:33.861715+00:00 | True
+Paris | France | Europe/Paris | north | 467 | 2026-01-19T15:40:35.213168+00:00 | True
+-- A2 time span per fact
+fact | first | last | rows
+collections | 2026-01-19 15:40:35.213168+00 | 2026-12-18 02:00:00.027107+00 | 7998
+observations | 2026-01-19 16:00:00+00 | 2026-12-18 02:00:00+00 | 17183
+forecast_hourly (target) | 2026-01-19 16:00:00+00 | 2026-12-20 23:00:00+00 | 1029335
+forecast_hourly_error (target) | 2026-01-19 16:00:00+00 | 2026-12-18 02:00:00+00 | 1012747
+forecast_daily (target) | 2026-01-19 | 2026-12-20 | 52071
+forecast_daily_error (target) | 2026-01-24 | 2026-12-17 | 47892
+dim_date | 2026-01-19 | 2026-12-20 | 336
+
+######## B. COLLECTIONS
+-- B1 collections per month and publication status
+month | publication_status | bronze_format | collections | city_successes | city_requests
+2026-01 | partial | current | 289 | 814 | 867
+2026-01 | partial | legacy | 20 | 44 | 60
+2026-01 | rejected | current | 3 | 3 | 9
+2026-02 | empty | current | 6 | 0 | 18
+2026-02 | partial | current | 666 | 1998 | 1998
+2026-03 | partial | current | 744 | 2228 | 2232
+2026-04 | partial | current | 720 | 2160 | 2160
+2026-05 | empty | current | 2 | 0 | 6
+2026-05 | partial | current | 740 | 2217 | 2220
+2026-05 | rejected | current | 2 | 6 | 6
+2026-06 | empty | current | 3 | 0 | 9
+2026-06 | partial | current | 717 | 2151 | 2151
+2026-07 | empty | current | 1 | 0 | 3
+2026-07 | partial | current | 743 | 2229 | 2229
+2026-08 | partial | current | 744 | 2232 | 2232
+2026-09 | partial | current | 720 | 2158 | 2160
+2026-10 | partial | current | 473 | 1419 | 1419
+2026-10 | success | current | 274 | 822 | 822
+2026-11 | success | current | 720 | 2160 | 2160
+2026-12 | success | current | 411 | 1233 | 1233
+-- B2 collections without instant
+n
+0
+-- B3 interval between consecutive collections (minutes)
+intervals | min | p05 | p50 | p95 | max | gaps_over_3h | gaps_over_24h
+7997 | 0.0667 | 60.0 | 60.0 | 60.0 | 199.0 | 1 | 0
+-- B4 ten longest collection gaps
+previous | next | gap_hours
+2026-01-19T18:19:53.874650+00:00 | 2026-01-19T21:38:53.268922+00:00 | 3.3
+2026-01-20T14:00:00.012203+00:00 | 2026-01-20T16:18:02.552837+00:00 | 2.3
+2026-01-22T21:00:00.008611+00:00 | 2026-01-22T22:08:39.644813+00:00 | 1.1
+2026-10-02T08:00:00.023483+00:00 | 2026-10-02T09:00:00.023519+00:00 | 1.0
+2026-10-02T00:00:00.023344+00:00 | 2026-10-02T01:00:00.021757+00:00 | 1.0
+2026-10-02T04:00:00.024491+00:00 | 2026-10-02T05:00:00.032935+00:00 | 1.0
+2026-10-02T02:00:00.009108+00:00 | 2026-10-02T03:00:00.029004+00:00 | 1.0
+2026-10-02T03:00:00.029004+00:00 | 2026-10-02T04:00:00.024491+00:00 | 1.0
+2026-10-02T06:00:00.019438+00:00 | 2026-10-02T07:00:00.021726+00:00 | 1.0
+2026-10-02T07:00:00.021726+00:00 | 2026-10-02T08:00:00.023483+00:00 | 1.0
+-- B5 collections per UTC day (distribution)
+days | min | p50 | mean | max | days_under_12
+334 | 3 | 24.0 | 23.9461 | 33 | 1
+-- B6 collections per UTC hour of day
+utc_hour | collections
+0 | 333
+1 | 333
+2 | 333
+3 | 332
+4 | 332
+5 | 332
+6 | 332
+7 | 332
+8 | 332
+9 | 332
+10 | 332
+11 | 333
+12 | 332
+13 | 332
+14 | 333
+15 | 334
+16 | 337
+17 | 333
+18 | 336
+19 | 336
+20 | 332
+21 | 338
+22 | 333
+23 | 334
+-- B7 city status per month
+month | city_name | collection_status | n
+2026-01 | Bruxelles | collected | 279
+2026-01 | Bruxelles | collection_failed | 33
+2026-01 | Londres | collection_failed | 37
+2026-01 | Londres | location_rejected | 275
+2026-01 | Paris | collected | 307
+2026-01 | Paris | collection_failed | 5
+2026-02 | Bruxelles | collected | 666
+2026-02 | Bruxelles | collection_failed | 6
+2026-02 | Londres | collection_failed | 6
+2026-02 | Londres | location_rejected | 666
+2026-02 | Paris | collected | 666
+2026-02 | Paris | collection_failed | 6
+2026-03 | Bruxelles | collected | 743
+2026-03 | Bruxelles | collection_failed | 1
+2026-03 | Londres | collection_failed | 1
+2026-03 | Londres | location_rejected | 743
+2026-03 | Paris | collected | 742
+2026-03 | Paris | collection_failed | 2
+2026-04 | Bruxelles | collected | 720
+2026-04 | Londres | location_rejected | 720
+2026-04 | Paris | collected | 720
+2026-05 | Bruxelles | collected | 741
+2026-05 | Bruxelles | collection_failed | 3
+2026-05 | Londres | collection_failed | 3
+2026-05 | Londres | location_rejected | 741
+2026-05 | Paris | collected | 741
+2026-05 | Paris | collection_failed | 3
+2026-06 | Bruxelles | collected | 717
+2026-06 | Bruxelles | collection_failed | 3
+2026-06 | Londres | collection_failed | 3
+2026-06 | Londres | location_rejected | 717
+2026-06 | Paris | collected | 717
+2026-06 | Paris | collection_failed | 3
+2026-07 | Bruxelles | collected | 743
+2026-07 | Bruxelles | collection_failed | 1
+2026-07 | Londres | collection_failed | 1
+2026-07 | Londres | location_rejected | 743
+2026-07 | Paris | collected | 743
+2026-07 | Paris | collection_failed | 1
+2026-08 | Bruxelles | collected | 744
+2026-08 | Londres | location_rejected | 744
+2026-08 | Paris | collected | 744
+2026-09 | Bruxelles | collected | 720
+2026-09 | Londres | collection_failed | 2
+2026-09 | Londres | location_rejected | 718
+2026-09 | Paris | collected | 720
+2026-10 | Bruxelles | collected | 747
+2026-10 | Londres | collected | 301
+2026-10 | Londres | location_rejected | 446
+2026-10 | Paris | collected | 747
+2026-11 | Bruxelles | collected | 720
+2026-11 | Londres | collected | 720
+2026-11 | Paris | collected | 720
+2026-12 | Bruxelles | collected | 411
+2026-12 | Londres | collected | 411
+2026-12 | Paris | collected | 411
+-- B8 city completeness of collected responses
+city_name | collected | observation_rows | fc_hourly_rows | fc_hourly_expected | fc_hourly_pct | fc_daily_rows | rejected_rows | nulled_metrics | responses_without_observation
+Bruxelles | 7951 | 7948 | 572111 | 572330 | 99.96 | 23847 | 132 | 0 | 3
+Londres | 1432 | 1432 | 103076 | 103177 | 99.9 | 4296 | 28 | 0 | 0
+Paris | 7978 | 7976 | 574098 | 574274 | 99.97 | 23928 | 132 | 0 | 2
+-- B9 quality counters per month
+month | rejected_rows | nulled_metrics | unknown_paths
+2026-01 | 0 | 0 | 160
+2026-02 | 0 | 0 | 0
+2026-03 | 199 | 0 | 0
+2026-04 | 0 | 0 | 0
+2026-05 | 5 | 0 | 0
+2026-06 | 0 | 0 | 0
+2026-07 | 0 | 0 | 0
+2026-08 | 0 | 0 | 0
+2026-09 | 0 | 0 | 0
+2026-10 | 88 | 0 | 0
+2026-11 | 0 | 0 | 0
+2026-12 | 0 | 0 | 0
+
+######## C. OBSERVATION COVERAGE
+-- C1 coverage per city over its own span
+city_name | hours | first | last | span_hours | coverage_pct
+Bruxelles | 7852 | 2026-01-19T16:00:00+00:00 | 2026-12-18T02:00:00+00:00 | 7979 | 98.41
+Londres | 1432 | 2026-10-19T11:00:00+00:00 | 2026-12-18T02:00:00+00:00 | 1432 | 100.0
+Paris | 7899 | 2026-01-19T16:00:00+00:00 | 2026-12-18T02:00:00+00:00 | 7979 | 99.0
+-- C2 coverage per city and month (local dates)
+city_name | month | hours | days | complete_days
+Bruxelles | 2026-01 | 258 | 13 | 8
+Bruxelles | 2026-02 | 593 | 28 | 12
+Bruxelles | 2026-03 | 742 | 31 | 31
+Bruxelles | 2026-04 | 720 | 30 | 30
+Bruxelles | 2026-05 | 738 | 31 | 30
+Bruxelles | 2026-06 | 717 | 30 | 30
+Bruxelles | 2026-07 | 743 | 31 | 31
+Bruxelles | 2026-08 | 744 | 31 | 31
+Bruxelles | 2026-09 | 720 | 30 | 30
+Bruxelles | 2026-10 | 745 | 31 | 31
+Bruxelles | 2026-11 | 720 | 30 | 30
+Bruxelles | 2026-12 | 412 | 18 | 17
+Londres | 2026-10 | 301 | 13 | 12
+Londres | 2026-11 | 720 | 30 | 30
+Londres | 2026-12 | 411 | 18 | 17
+Paris | 2026-01 | 286 | 13 | 11
+Paris | 2026-02 | 612 | 28 | 13
+Paris | 2026-03 | 741 | 31 | 31
+Paris | 2026-04 | 720 | 30 | 30
+Paris | 2026-05 | 739 | 31 | 30
+Paris | 2026-06 | 717 | 30 | 30
+Paris | 2026-07 | 743 | 31 | 31
+Paris | 2026-08 | 744 | 31 | 31
+Paris | 2026-09 | 720 | 30 | 30
+Paris | 2026-10 | 745 | 31 | 31
+Paris | 2026-11 | 720 | 30 | 30
+Paris | 2026-12 | 412 | 18 | 17
+-- C3 longest observation gaps per city (top 5)
+city_name | previous | next | missing_hours
+Bruxelles | 2026-02-22T18:00:00+00:00 | 2026-02-23T01:00:00+00:00 | 6
+Bruxelles | 2026-01-21T12:00:00+00:00 | 2026-01-21T16:00:00+00:00 | 3
+Bruxelles | 2026-05-30T07:00:00+00:00 | 2026-05-30T11:00:00+00:00 | 3
+Bruxelles | 2026-01-19T23:00:00+00:00 | 2026-01-20T03:00:00+00:00 | 3
+Bruxelles | 2026-01-21T19:00:00+00:00 | 2026-01-21T23:00:00+00:00 | 3
+Paris | 2026-02-22T18:00:00+00:00 | 2026-02-23T01:00:00+00:00 | 6
+Paris | 2026-05-30T19:00:00+00:00 | 2026-05-30T23:00:00+00:00 | 3
+Paris | 2026-01-19T18:00:00+00:00 | 2026-01-19T22:00:00+00:00 | 3
+Paris | 2026-05-30T08:00:00+00:00 | 2026-05-30T11:00:00+00:00 | 2
+Paris | 2026-01-23T03:00:00+00:00 | 2026-01-23T06:00:00+00:00 | 2
+-- C4 distance between observation and its canonical hour (minutes)
+city_name | p50 | p90 | max | over_15
+Bruxelles | 15.0 | 15.0 | 30.0 | 41
+Londres | 15.0 | 15.0 | 15.0 | 0
+Paris | 15.0 | 15.0 | 30.0 | 49
+-- C5 observation lag behind collection (minutes)
+city_name | p50 | p95
+Bruxelles | 15.0 | 15.0
+Londres | 15.0 | 15.0
+Paris | 15.0 | 15.0
+
+######## D. OBSERVED WEATHER
+INFO observation metrics absent from Gold: dew_point_c, heat_index_c, wind_chill_c, snowfall_cm, wet_bulb_c
+-- D1 metric profile per city
+city_name | metric | n | null_pct | min | p05 | p50 | mean | p95 | max | distinct_values
+Bruxelles | cloud_pct | 7852 | 0.0 | 0.0 | 0.0 | 25.0 | 41.9677 | 100.0 | 100.0 | 101
+Londres | cloud_pct | 1432 | 0.0 | 0.0 | 0.0 | 89.0 | 69.0615 | 100.0 | 100.0 | 101
+Paris | cloud_pct | 7899 | 0.0 | 0.0 | 0.0 | 25.0 | 42.0194 | 100.0 | 100.0 | 101
+Bruxelles | feels_like_c | 7852 | 0.0 | -10.6 | -0.8 | 10.8 | 11.5375 | 26.6 | 38.3 | 446
+Londres | feels_like_c | 1432 | 0.0 | -2.2 | 0.8 | 7.1 | 6.6176 | 11.045 | 16.1 | 159
+Paris | feels_like_c | 7899 | 0.0 | -8.1 | 2.0 | 13.2 | 14.2429 | 29.6 | 48.8 | 450
+Bruxelles | humidity_pct | 7852 | 0.0 | 10.0 | 38.0 | 76.0 | 72.2687 | 94.0 | 100.0 | 91
+Londres | humidity_pct | 1432 | 0.0 | 49.0 | 62.0 | 83.0 | 81.8946 | 95.0 | 100.0 | 51
+Paris | humidity_pct | 7899 | 0.0 | 11.0 | 28.0 | 67.0 | 64.8862 | 94.0 | 100.0 | 90
+Bruxelles | precipitation_mm | 7852 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0715 | 0.41 | 8.97 | 175
+Londres | precipitation_mm | 1432 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0942 | 0.59 | 4.09 | 102
+Paris | precipitation_mm | 7899 | 0.0 | 0.0 | 0.0 | 0.0 | 0.0637 | 0.33 | 7.07 | 184
+Bruxelles | pressure_mb | 7852 | 0.0 | 973.0 | 997.0 | 1018.0 | 1016.7192 | 1030.0 | 1041.0 | 68
+Londres | pressure_mb | 1432 | 0.0 | 977.0 | 990.0 | 1019.0 | 1017.0391 | 1036.0 | 1041.0 | 64
+Paris | pressure_mb | 7899 | 0.0 | 975.0 | 996.0 | 1018.0 | 1016.8723 | 1029.0 | 1041.0 | 64
+Bruxelles | temperature_c | 7852 | 0.0 | -3.6 | 2.3 | 12.9 | 13.3503 | 26.8 | 38.7 | 387
+Londres | temperature_c | 1432 | 0.0 | 0.8 | 3.21 | 9.1 | 8.8142 | 13.5 | 16.2 | 148
+Paris | temperature_c | 7899 | 0.0 | -1.5 | 4.3 | 14.7 | 15.6815 | 30.3 | 40.3 | 398
+Bruxelles | uv_index | 7852 | 0.0 | 0.0 | 0.0 | 0.0 | 0.8603 | 4.7 | 8.1 | 82
+Londres | uv_index | 1432 | 0.0 | 0.0 | 0.0 | 0.0 | 0.153 | 1.0 | 1.6 | 17
+Paris | uv_index | 7899 | 0.0 | 0.0 | 0.0 | 0.0 | 0.9524 | 5.2 | 8.4 | 85
+Bruxelles | visibility_km | 7852 | 0.0 | 0.0 | 4.8 | 10.0 | 9.4897 | 10.0 | 10.0 | 58
+Londres | visibility_km | 1432 | 0.0 | 0.0 | 2.0 | 10.0 | 8.9373 | 10.0 | 10.0 | 33
+Paris | visibility_km | 7899 | 0.0 | 0.0 | 6.0 | 10.0 | 9.5436 | 10.0 | 10.0 | 61
+Bruxelles | wind_degree | 7852 | 0.0 | 5.0 | 30.0 | 203.0 | 183.1724 | 336.0 | 360.0 | 354
+Londres | wind_degree | 1432 | 0.0 | 10.0 | 18.0 | 157.0 | 160.0594 | 293.9 | 359.0 | 313
+Paris | wind_degree | 7899 | 0.0 | 10.0 | 18.0 | 189.0 | 176.4834 | 338.0 | 360.0 | 351
+Bruxelles | wind_gust_kph | 7852 | 0.0 | 3.6 | 8.0 | 22.5 | 24.1156 | 45.0 | 92.3 | 582
+Londres | wind_gust_kph | 1432 | 0.0 | 3.6 | 6.355 | 28.05 | 27.711 | 51.9 | 78.9 | 482
+Paris | wind_gust_kph | 7899 | 0.0 | 3.6 | 6.7 | 17.0 | 18.8637 | 38.2 | 83.9 | 520
+Bruxelles | wind_kph | 7852 | 0.0 | 3.6 | 5.0 | 13.3 | 14.4166 | 26.6 | 60.5 | 121
+Londres | wind_kph | 1432 | 0.0 | 3.6 | 3.6 | 11.5 | 12.1578 | 23.8 | 37.8 | 87
+Paris | wind_kph | 7899 | 0.0 | 3.6 | 4.0 | 10.8 | 11.666 | 22.3 | 61.9 | 104
+-- D2 monthly climate per city (local month)
+city_name | month | hours | temp_mean | temp_min | temp_max | feels_like_mean | humidity_mean | wind_mean | gust_max | pressure_mean | cloud_mean | precip_sum_sampled | wet_hours_pct | uv_max
+Bruxelles | 2026-01 | 258 | 4.0419 | -3.0 | 10.4 | 1.2845 | 86.8643 | 12.4822 | 45.3 | 998.3798 | 40.0775 | 12.55 | 13.2 | 0.7
+Bruxelles | 2026-02 | 593 | 7.5963 | -2.0 | 19.4 | 4.7415 | 84.4772 | 18.06 | 50.3 | 1004.9039 | 49.3457 | 67.48 | 50.4 | 1.7
+Bruxelles | 2026-03 | 742 | 8.9515 | 0.0 | 19.2 | 6.8352 | 73.341 | 15.0519 | 60.8 | 1018.6186 | 23.496 | 54.95 | 23.9 | 5.0
+Bruxelles | 2026-04 | 720 | 11.5161 | 2.3 | 23.4 | 10.2812 | 62.3958 | 13.9228 | 57.5 | 1020.9167 | 15.2722 | 10.87 | 16.1 | 5.2
+Bruxelles | 2026-05 | 738 | 15.4472 | 3.2 | 31.2 | 14.7981 | 69.9959 | 12.7633 | 45.9 | 1016.7534 | 27.2696 | 97.41 | 38.9 | 7.7
+Bruxelles | 2026-06 | 717 | 19.6908 | 9.1 | 35.3 | 19.4601 | 73.1883 | 14.6823 | 54.5 | 1017.0279 | 29.4212 | 68.06 | 31.5 | 8.1
+Bruxelles | 2026-07 | 743 | 20.8829 | 11.1 | 36.5 | 20.224 | 62.8062 | 14.1688 | 44.5 | 1018.6541 | 17.6581 | 4.44 | 7.5 | 7.5
+Bruxelles | 2026-08 | 744 | 20.1239 | -1.4 | 38.7 | 17.7741 | 58.9046 | 14.9274 | 68.1 | 1014.8508 | 46.3427 | 52.69 | 24.9 | 6.9
+Bruxelles | 2026-09 | 720 | 17.564 | 9.9 | 28.4 | 15.5533 | 68.8083 | 13.3044 | 58.0 | 1019.8861 | 71.0403 | 22.47 | 22.6 | 5.0
+Bruxelles | 2026-10 | 745 | 12.6872 | 5.1 | 23.1 | 9.9999 | 74.5141 | 16.1613 | 92.3 | 1019.2671 | 63.2215 | 71.92 | 29.0 | 2.9
+Bruxelles | 2026-11 | 720 | 5.0733 | -3.6 | 14.8 | 2.3739 | 82.8417 | 12.7703 | 74.6 | 1015.5028 | 54.5903 | 81.97 | 30.7 | 1.3
+Bruxelles | 2026-12 | 412 | 6.2816 | -0.1 | 11.1 | 3.6248 | 88.0583 | 13.7925 | 52.1 | 1025.7233 | 85.2549 | 16.6 | 39.3 | 0.7
+Londres | 2026-10 | 301 | 11.8249 | 7.2 | 16.2 | 9.3621 | 77.6279 | 16.0478 | 78.9 | 1013.2857 | 59.9767 | 41.58 | 32.9 | 1.6
+Londres | 2026-11 | 720 | 7.4028 | 0.9 | 14.1 | 5.2279 | 80.5875 | 10.9446 | 62.0 | 1014.5056 | 61.6319 | 53.9 | 27.5 | 1.4
+Londres | 2026-12 | 411 | 9.082 | 0.8 | 13.2 | 7.0421 | 87.309 | 11.4343 | 51.0 | 1024.2263 | 88.7299 | 39.37 | 44.3 | 1.0
+Paris | 2026-01 | 286 | 6.9052 | 0.1 | 14.0 | 4.8119 | 86.542 | 12.2115 | 33.0 | 997.5839 | 52.4406 | 24.59 | 30.4 | 0.9
+Paris | 2026-02 | 612 | 9.4023 | -1.0 | 21.2 | 7.3721 | 83.6895 | 15.002 | 45.8 | 1005.4869 | 61.1209 | 103.51 | 49.8 | 1.9
+Paris | 2026-03 | 741 | 10.3242 | 0.1 | 19.2 | 8.9475 | 69.6518 | 11.9761 | 41.4 | 1019.3846 | 24.9987 | 52.78 | 19.7 | 5.0
+Paris | 2026-04 | 720 | 13.6408 | 3.1 | 26.2 | 13.0336 | 60.7153 | 11.5157 | 34.5 | 1020.0278 | 17.5514 | 8.33 | 13.5 | 5.5
+Paris | 2026-05 | 739 | 17.0442 | 4.4 | 33.1 | 16.7882 | 69.9499 | 9.6169 | 34.2 | 1016.7064 | 33.6116 | 104.4 | 37.8 | 7.9
+Paris | 2026-06 | 717 | 22.8099 | 9.2 | 40.3 | 22.6901 | 57.6304 | 11.7368 | 39.5 | 1017.5704 | 23.2957 | 30.03 | 19.2 | 8.4
+Paris | 2026-07 | 743 | 24.5201 | 13.0 | 38.9 | 23.5186 | 47.7295 | 11.7163 | 33.7 | 1018.5626 | 9.5047 | 3.39 | 4.8 | 8.2
+Paris | 2026-08 | 744 | 23.4227 | 0.5 | 39.6 | 21.2433 | 45.836 | 12.5715 | 72.0 | 1014.7944 | 43.1116 | 28.46 | 14.8 | 7.4
+Paris | 2026-09 | 720 | 20.5833 | 12.4 | 32.1 | 18.8964 | 52.9917 | 9.7557 | 47.9 | 1020.6431 | 60.3042 | 6.21 | 7.8 | 5.7
+Paris | 2026-10 | 745 | 14.5965 | 6.1 | 25.0 | 12.0051 | 63.4242 | 12.9626 | 83.9 | 1020.4228 | 59.2013 | 51.83 | 23.0 | 3.4
+Paris | 2026-11 | 720 | 7.9196 | -1.5 | 16.4 | 5.9143 | 79.8236 | 11.3488 | 63.8 | 1014.8722 | 65.2875 | 73.32 | 38.1 | 1.7
+Paris | 2026-12 | 412 | 6.4939 | -1.5 | 11.5 | 4.4675 | 86.8519 | 9.4119 | 50.1 | 1027.4126 | 80.4272 | 16.67 | 41.7 | 0.9
+-- D3 daily temperature cycle per city (local hour)
+city_name | local_hour | n | temp_mean | humidity_mean | wind_mean | day_pct
+Bruxelles | 0 | 328 | 12.1284 | 76.0274 | 13.1875 | 0.0
+Bruxelles | 1 | 329 | 11.5739 | 78.3708 | 13.0082 | 0.0
+Bruxelles | 2 | 328 | 11.3399 | 79.2683 | 13.0482 | 0.0
+Bruxelles | 3 | 326 | 11.1117 | 80.1166 | 12.9187 | 0.0
+Bruxelles | 4 | 330 | 10.6006 | 82.0879 | 12.9158 | 0.0
+Bruxelles | 5 | 329 | 10.341 | 83.228 | 12.6757 | 0.0
+Bruxelles | 6 | 320 | 10.2191 | 83.8156 | 12.7378 | 20.0
+Bruxelles | 7 | 329 | 10.0164 | 84.617 | 12.7687 | 45.9
+Bruxelles | 8 | 329 | 10.1991 | 84.1702 | 12.8742 | 75.7
+Bruxelles | 9 | 328 | 10.9149 | 82.0305 | 13.3649 | 98.8
+Bruxelles | 10 | 325 | 11.9849 | 77.68 | 14.3292 | 100.0
+Bruxelles | 11 | 325 | 13.3206 | 73.3169 | 15.1255 | 100.0
+Bruxelles | 12 | 327 | 14.4508 | 68.3761 | 15.7853 | 99.7
+Bruxelles | 13 | 326 | 15.4951 | 64.4049 | 16.146 | 99.4
+Bruxelles | 14 | 329 | 16.2182 | 62.1216 | 16.3179 | 99.7
+Bruxelles | 15 | 328 | 16.7503 | 59.4665 | 16.5317 | 100.0
+Bruxelles | 16 | 327 | 17.0985 | 58.4771 | 16.6627 | 99.7
+Bruxelles | 17 | 332 | 16.9217 | 59.3102 | 16.544 | 90.4
+Bruxelles | 18 | 330 | 16.7082 | 60.1818 | 16.1682 | 76.4
+Bruxelles | 19 | 324 | 16.3537 | 61.6605 | 15.5457 | 63.0
+Bruxelles | 20 | 328 | 15.4963 | 64.4207 | 15.1152 | 52.4
+Bruxelles | 21 | 323 | 14.7118 | 66.8669 | 14.5093 | 34.7
+Bruxelles | 22 | 327 | 13.6596 | 70.6422 | 14.0786 | 12.5
+Bruxelles | 23 | 325 | 12.7483 | 73.9538 | 13.6098 | 0.0
+Londres | 0 | 60 | 8.3417 | 84.7667 | 11.715 | 0.0
+Londres | 1 | 61 | 8.2098 | 84.9016 | 11.8787 | 0.0
+Londres | 2 | 60 | 8.2133 | 84.85 | 11.455 | 0.0
+Londres | 3 | 59 | 8.1525 | 85.322 | 11.5661 | 0.0
+Londres | 4 | 59 | 7.7136 | 87.2542 | 11.161 | 0.0
+Londres | 5 | 59 | 7.9017 | 85.4407 | 11.5542 | 0.0
+Londres | 6 | 59 | 7.8475 | 85.1864 | 11.739 | 0.0
+Londres | 7 | 59 | 7.4763 | 87.1864 | 11.3356 | 15.3
+Londres | 8 | 59 | 7.8169 | 85.1017 | 11.578 | 86.4
+Londres | 9 | 59 | 8.0407 | 84.339 | 11.8186 | 98.3
+Londres | 10 | 59 | 8.261 | 84.8136 | 11.7763 | 100.0
+Londres | 11 | 59 | 9.222 | 79.661 | 12.5661 | 100.0
+Londres | 12 | 60 | 9.88 | 76.0833 | 12.935 | 100.0
+Londres | 13 | 60 | 10.1417 | 76.25 | 13.4233 | 100.0
+Londres | 14 | 60 | 10.45 | 73.8667 | 13.42 | 100.0
+Londres | 15 | 60 | 10.5267 | 73.6667 | 13.6517 | 100.0
+Londres | 16 | 60 | 10.2417 | 75.7 | 13.0617 | 71.7
+Londres | 17 | 60 | 9.9217 | 76.6 | 12.8833 | 10.0
+Londres | 18 | 60 | 9.4833 | 78.7833 | 12.7 | 3.3
+Londres | 19 | 60 | 8.9583 | 82.1667 | 11.865 | 0.0
+Londres | 20 | 60 | 8.965 | 81.4833 | 12.03 | 0.0
+Londres | 21 | 60 | 8.7683 | 82.7167 | 12.0017 | 0.0
+Londres | 22 | 60 | 8.4133 | 85.1167 | 11.8517 | 0.0
+Londres | 23 | 60 | 8.49 | 84.6167 | 11.7533 | 0.0
+Paris | 0 | 330 | 14.9248 | 67.303 | 11.7248 | 0.0
+Paris | 1 | 327 | 14.1966 | 70.3089 | 10.8049 | 0.0
+Paris | 2 | 331 | 13.8825 | 71.1752 | 10.8704 | 0.0
+Paris | 3 | 329 | 13.4565 | 71.7629 | 10.6407 | 0.0
+Paris | 4 | 330 | 12.8258 | 75.0091 | 10.227 | 0.0
+Paris | 5 | 329 | 12.421 | 76.845 | 10.0058 | 0.0
+Paris | 6 | 329 | 12.1626 | 77.5562 | 9.9884 | 8.2
+Paris | 7 | 330 | 11.9827 | 78.3818 | 9.8239 | 42.1
+Paris | 8 | 329 | 12.0036 | 78.5593 | 9.945 | 74.8
+Paris | 9 | 329 | 12.7997 | 75.7173 | 10.3726 | 99.4
+Paris | 10 | 330 | 13.7445 | 72.203 | 11.1682 | 100.0
+Paris | 11 | 328 | 15.0155 | 67.5579 | 11.5591 | 100.0
+Paris | 12 | 326 | 16.3899 | 62.0521 | 12.1776 | 100.0
+Paris | 13 | 331 | 17.3462 | 58.3142 | 12.5187 | 100.0
+Paris | 14 | 328 | 18.3799 | 54.5762 | 12.664 | 100.0
+Paris | 15 | 330 | 19.0527 | 52.2606 | 12.9067 | 100.0
+Paris | 16 | 328 | 19.5415 | 50.7713 | 13.2802 | 100.0
+Paris | 17 | 331 | 19.6393 | 50.9547 | 13.223 | 96.7
+Paris | 18 | 330 | 19.3927 | 51.9394 | 13.2452 | 77.9
+Paris | 19 | 332 | 19.0202 | 53.506 | 13.2003 | 66.3
+Paris | 20 | 329 | 18.3511 | 55.9392 | 12.9444 | 53.2
+Paris | 21 | 327 | 17.6768 | 57.9725 | 12.5122 | 35.5
+Paris | 22 | 327 | 16.5621 | 61.5138 | 12.1495 | 11.6
+Paris | 23 | 329 | 15.5729 | 65.1337 | 12.0258 | 0.0
+-- D4 condition categories per city
+city_name | category | hours | pct
+Bruxelles | cloud | 2980 | 37.95
+Bruxelles | clear | 2725 | 34.7
+Bruxelles | rain | 1709 | 21.77
+Bruxelles | fog | 267 | 3.4
+Bruxelles | thunder | 66 | 0.84
+Bruxelles | snow | 58 | 0.74
+Bruxelles | unknown | 35 | 0.45
+Bruxelles | sleet | 12 | 0.15
+Londres | cloud | 684 | 47.77
+Londres | rain | 413 | 28.84
+Londres | clear | 244 | 17.04
+Londres | fog | 87 | 6.08
+Londres | unknown | 4 | 0.28
+Paris | cloud | 3017 | 38.19
+Paris | clear | 2984 | 37.78
+Paris | rain | 1417 | 17.94
+Paris | fog | 274 | 3.47
+Paris | thunder | 137 | 1.73
+Paris | unknown | 48 | 0.61
+Paris | snow | 20 | 0.25
+Paris | sleet | 2 | 0.03
+-- D5 top condition labels overall
+label | category | hours
+Partiellement nuageux | cloud | 3222
+Ensoleillé | clear | 3123
+Dégagé | clear | 2830
+Couvert | cloud | 2646
+Pluies éparses à proximité | rain | 1700
+Pluie légère | rain | 825
+Nuageux | cloud | 813
+Brume | fog | 461
+Bruine légère | rain | 352
+Pluie modérée | rain | 229
+Averse de pluie légère | rain | 189
+Brouillard | fog | 166
+Averse légère | rain | 141
+Brume de fumée | unknown | 87
+Pluie forte à modérée avec tonerre par endroit | thunder | 86
+-- D6 daily temperature extremes per city (complete days)
+city_name | complete_days | coldest | coldest_day | warmest | warmest_day | daily_range_mean | daily_range_max | wet_days
+Bruxelles | 311 | -3.6 | 2026-11-27 | 38.7 | 2026-08-14 | 8.8836 | 24.2 | 193
+Londres | 59 | 0.8 | 2026-12-12 | 16.2 | 2026-10-27 | 4.6559 | 9.7 | 44
+Paris | 315 | -1.5 | 2026-11-28 | 40.3 | 2026-06-24 | 9.4505 | 29.1 | 182
+-- D8 pairwise temperature correlation on common hours
+city_a | city_b | common_hours | temp_corr | mean_diff_c
+Bruxelles | Londres | 1432 | 0.7469 | -2.2633
+Bruxelles | Paris | 7804 | 0.9594 | -2.3754
+Londres | Paris | 1432 | 0.6137 | 0.4758
+-- D9 wind direction sectors per city
+city_name | sector | hours | wind_mean
+Bruxelles | SO | 1967 | 16.9788
+Bruxelles | S | 1066 | 14.7282
+Bruxelles | E | 1026 | 12.1483
+Bruxelles | O | 1025 | 16.5676
+Bruxelles | NE | 1006 | 12.5396
+Bruxelles | N | 640 | 11.8822
+Bruxelles | NO | 590 | 14.6437
+Bruxelles | SE | 532 | 10.8957
+Londres | E | 309 | 10.5036
+Londres | SO | 305 | 14.0967
+Londres | O | 207 | 15.7768
+Londres | SE | 161 | 8.8683
+Londres | NE | 154 | 10.4981
+Londres | S | 126 | 14.8619
+Londres | N | 125 | 10.2664
+Londres | NO | 45 | 8.86
+Paris | NE | 1300 | 10.441
+Paris | SO | 1277 | 14.1832
+Paris | O | 1097 | 13.9841
+Paris | S | 1012 | 11.0563
+Paris | N | 921 | 10.3255
+Paris | E | 907 | 10.4069
+Paris | NO | 843 | 12.0484
+Paris | SE | 542 | 8.9103
+-- D10 physical consistency alerts
+city_name | humidity_out | cloud_out | gust_below_wind | pressure_out | temp_out
+Bruxelles | 0 | 0 | 0 | 0 | 0
+Londres | 0 | 0 | 0 | 0 | 0
+Paris | 0 | 0 | 0 | 0 | 0
+
+######## E. HOURLY FORECASTS
+-- E1 lead time distribution
+lead_bucket | forecasts | min | max
+01. 0-6 h | 104117 | 0.0227 | 6.0
+02. 6-12 h | 104134 | 6.0227 | 12.0
+03. 12-24 h | 208257 | 12.0227 | 24.0
+04. 24-48 h | 416294 | 24.0227 | 48.0
+05. 48-72 h | 196533 | 48.0227 | 71.0
+-- E2 emissions per target hour
+min | p50 | mean | max | targets
+1 | 59.0 | 58.5049 | 80 | 17594
+-- E3 error coverage of past targets
+past_forecasts | with_error | pct
+1023928 | 1012747 | 98.91
+-- E4 temperature error by lead time
+lead_bucket | n | bias | mae | rmse | p90_abs | within_1c_pct | within_2c_pct
+01. 0-6 h | 102885 | -0.0682 | 1.0242 | 1.5357 | 2.3 | 63.4 | 86.7
+02. 6-12 h | 102796 | -0.0796 | 1.1083 | 1.8062 | 2.4 | 61.1 | 85.7
+03. 12-24 h | 205317 | -0.0873 | 1.1725 | 1.8867 | 2.5 | 58.8 | 84.3
+04. 24-48 h | 409158 | -0.1221 | 1.2842 | 2.0203 | 2.7 | 54.5 | 81.2
+05. 48-72 h | 192591 | -0.1973 | 1.4714 | 2.2403 | 3.1 | 48.6 | 76.3
+-- E5 temperature error by city and lead time
+city_name | lead_bucket | n | bias | mae | rmse
+Bruxelles | 01. 0-6 h | 46958 | -0.129 | 1.1001 | 1.6077
+Bruxelles | 02. 6-12 h | 46933 | -0.132 | 1.1942 | 1.8785
+Bruxelles | 03. 12-24 h | 93797 | -0.1386 | 1.2575 | 1.9645
+Bruxelles | 04. 24-48 h | 187082 | -0.1674 | 1.3676 | 2.076
+Bruxelles | 05. 48-72 h | 88046 | -0.253 | 1.5596 | 2.2964
+Londres | 01. 0-6 h | 8571 | -0.0183 | 0.5172 | 0.7641
+Londres | 02. 6-12 h | 8535 | -0.0176 | 0.5677 | 0.8082
+Londres | 03. 12-24 h | 16960 | -0.0492 | 0.6361 | 0.8889
+Londres | 04. 24-48 h | 33466 | -0.0578 | 0.7218 | 0.9771
+Londres | 05. 48-72 h | 15823 | -0.089 | 0.8136 | 1.0644
+Paris | 01. 0-6 h | 47356 | -0.017 | 1.0408 | 1.5669
+Paris | 02. 6-12 h | 47328 | -0.0388 | 1.1205 | 1.8623
+Paris | 03. 12-24 h | 94560 | -0.0431 | 1.1844 | 1.9389
+Paris | 04. 24-48 h | 188610 | -0.0887 | 1.3013 | 2.0999
+Paris | 05. 48-72 h | 88722 | -0.1613 | 1.5011 | 2.3365
+-- E6 temperature error by month (lead 12-24 h)
+city_name | month | n | bias | mae
+Bruxelles | 2026-01 | 2839 | 0.4753 | 1.5383
+Bruxelles | 2026-02 | 7044 | -0.2126 | 1.0392
+Bruxelles | 2026-03 | 8889 | -0.1279 | 1.2354
+Bruxelles | 2026-04 | 8640 | -0.742 | 1.5976
+Bruxelles | 2026-05 | 8788 | -1.0609 | 1.5883
+Bruxelles | 2026-06 | 8568 | -0.3531 | 1.4271
+Bruxelles | 2026-07 | 8904 | 0.5672 | 1.5343
+Bruxelles | 2026-08 | 8928 | 0.384 | 1.88
+Bruxelles | 2026-09 | 8640 | -0.1162 | 0.9637
+Bruxelles | 2026-10 | 8973 | -0.0788 | 0.8834
+Bruxelles | 2026-11 | 8640 | 0.0559 | 0.6975
+Bruxelles | 2026-12 | 4944 | -0.0427 | 0.5189
+Londres | 2026-10 | 3388 | -0.1723 | 0.6751
+Londres | 2026-11 | 8640 | 0.0626 | 0.7407
+Londres | 2026-12 | 4932 | -0.1603 | 0.4263
+Paris | 2026-01 | 3377 | -0.265 | 1.4197
+Paris | 2026-02 | 7272 | -0.1742 | 1.0787
+Paris | 2026-03 | 8864 | 0.2569 | 1.1127
+Paris | 2026-04 | 8640 | -0.4529 | 1.3511
+Paris | 2026-05 | 8810 | -0.5683 | 1.1942
+Paris | 2026-06 | 8568 | -0.2526 | 1.5202
+Paris | 2026-07 | 8904 | 0.7417 | 1.4829
+Paris | 2026-08 | 8928 | 0.1284 | 1.8168
+Paris | 2026-09 | 8640 | 0.0218 | 0.8847
+Paris | 2026-10 | 8973 | 0.0086 | 0.7866
+Paris | 2026-11 | 8640 | -0.1337 | 0.8526
+Paris | 2026-12 | 4944 | 0.0056 | 0.5639
+-- E7 temperature error by local hour of target (all leads)
+local_hour | n | bias | mae
+0 | 34092 | -0.5977 | 1.0856
+1 | 34849 | -0.3664 | 0.9686
+2 | 35671 | -0.4286 | 1.0072
+3 | 36121 | -0.4494 | 1.0021
+4 | 37031 | -0.2617 | 1.0313
+5 | 37679 | -0.1583 | 0.9931
+6 | 37925 | -0.2048 | 0.9897
+7 | 39188 | -0.0065 | 0.9944
+8 | 39821 | 0.4525 | 1.129
+9 | 40450 | 0.6804 | 1.1833
+10 | 41040 | 0.816 | 1.3008
+11 | 41691 | 0.9251 | 1.4131
+12 | 42350 | 0.8048 | 1.3863
+13 | 43308 | 0.7225 | 1.4266
+14 | 44025 | 0.5496 | 1.3615
+15 | 44821 | 0.2909 | 1.3108
+16 | 45409 | 0.0009 | 1.3249
+17 | 46421 | -0.2611 | 1.3759
+18 | 46955 | -0.4824 | 1.4112
+19 | 47463 | -0.781 | 1.4176
+20 | 48317 | -0.8621 | 1.3955
+21 | 48592 | -1.1402 | 1.492
+22 | 49565 | -0.9953 | 1.4155
+23 | 49963 | -0.6953 | 1.2388
+-- E8 MAE by exact lead hour (1-72)
+lead_h | n | mae | bias
+1 | 17171 | 0.9803 | -0.0539
+2 | 17157 | 0.9992 | -0.0623
+3 | 17142 | 1.016 | -0.068
+4 | 17138 | 1.0315 | -0.0728
+5 | 17141 | 1.0508 | -0.0758
+6 | 17136 | 1.0677 | -0.0764
+7 | 17135 | 1.081 | -0.0787
+8 | 17143 | 1.0922 | -0.0788
+9 | 17123 | 1.1026 | -0.0794
+10 | 17134 | 1.1143 | -0.0817
+11 | 17128 | 1.126 | -0.08
+12 | 17133 | 1.1335 | -0.0787
+13 | 17124 | 1.1391 | -0.0819
+14 | 17127 | 1.1448 | -0.0778
+15 | 17124 | 1.1541 | -0.0771
+16 | 17121 | 1.1578 | -0.0807
+17 | 17115 | 1.1621 | -0.0834
+18 | 17103 | 1.1666 | -0.0846
+19 | 17109 | 1.1717 | -0.087
+20 | 17114 | 1.1789 | -0.0903
+21 | 17098 | 1.186 | -0.0932
+22 | 17103 | 1.1929 | -0.0962
+23 | 17091 | 1.2028 | -0.098
+24 | 17088 | 1.2135 | -0.097
+25 | 17080 | 1.2207 | -0.097
+26 | 17079 | 1.2307 | -0.096
+27 | 17081 | 1.2365 | -0.0941
+28 | 17080 | 1.2402 | -0.0958
+29 | 17079 | 1.2472 | -0.1005
+30 | 17077 | 1.2501 | -0.1031
+31 | 17066 | 1.2535 | -0.11
+32 | 17070 | 1.2624 | -0.1206
+33 | 17060 | 1.2649 | -0.1205
+34 | 17062 | 1.2683 | -0.1255
+35 | 17058 | 1.2777 | -0.1324
+36 | 17057 | 1.2836 | -0.1313
+37 | 17045 | 1.2923 | -0.1367
+38 | 17052 | 1.2997 | -0.1408
+39 | 17046 | 1.3011 | -0.1393
+40 | 17038 | 1.3021 | -0.1387
+41 | 17038 | 1.3058 | -0.1364
+42 | 17036 | 1.3065 | -0.1324
+43 | 17037 | 1.3084 | -0.1338
+44 | 17037 | 1.3143 | -0.1338
+45 | 17029 | 1.3218 | -0.1323
+46 | 17026 | 1.3345 | -0.1306
+47 | 17016 | 1.3446 | -0.1292
+48 | 16909 | 1.3561 | -0.1205
+49 | 16206 | 1.3789 | -0.1021
+50 | 15483 | 1.4039 | -0.0863
+51 | 14781 | 1.4206 | -0.065
+52 | 14057 | 1.4377 | -0.0455
+53 | 13343 | 1.4531 | -0.03
+54 | 12627 | 1.4651 | -0.0152
+55 | 11912 | 1.4751 | 0.0007
+56 | 11197 | 1.4896 | 0.0027
+57 | 10486 | 1.4971 | -0.0257
+58 | 9775 | 1.5083 | -0.0754
+59 | 9066 | 1.5228 | -0.1382
+60 | 8359 | 1.5272 | -0.2313
+61 | 7660 | 1.5279 | -0.3329
+62 | 6952 | 1.5298 | -0.4471
+63 | 6241 | 1.5344 | -0.559
+64 | 5530 | 1.5365 | -0.6613
+65 | 4822 | 1.5322 | -0.7498
+66 | 4116 | 1.5306 | -0.8318
+67 | 3406 | 1.5199 | -0.8964
+68 | 2702 | 1.5073 | -0.9161
+69 | 1993 | 1.4838 | -0.9202
+70 | 1291 | 1.4326 | -0.8326
+71 | 586 | 1.3162 | -0.6476
+-- E9 largest absolute errors
+city_name | target_hour_utc | lead_h | forecast_temperature_c | observed_temperature_c | temperature_error_c
+Paris | 2026-08-17T15:00:00+00:00 | 51.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 54.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 50.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 47.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 49.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 52.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 48.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 53.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 46.0 | 30.9 | 0.5 | 30.4
+Paris | 2026-08-17T15:00:00+00:00 | 45.0 | 30.9 | 0.5 | 30.4
+-- E10 rain probability calibration
+p_bin | n | forecast_pct | observed_pct
+000 | 272793 | 0.0 | 10.7
+001-19 | 425091 | 7.8204 | 11.7
+020-39 | 152369 | 27.0583 | 39.5
+040-59 | 29380 | 48.2621 | 77.8
+060-79 | 52204 | 69.854 | 76.0
+080-100 | 80910 | 96.6562 | 82.3
+-- E11 rain Brier score by lead time
+lead_bucket | n | brier | base_rate_pct | brier_vs_climatology
+01. 0-6 h | 102885 | 0.1131 | 26.2 | 0.5858
+02. 6-12 h | 102796 | 0.1239 | 26.2 | 0.6409
+03. 12-24 h | 205317 | 0.1295 | 26.1 | 0.6713
+04. 24-48 h | 409158 | 0.1411 | 26.2 | 0.7296
+05. 48-72 h | 192591 | 0.1596 | 27.7 | 0.7972
+-- E12 precipitation amount forecast vs measured
+lead_bucket | n | forecast_mm_mean | observed_mm_mean | mae_mm | hit | miss | false_alarm
+01. 0-6 h | 102885 | 0.0687 | 0.0697 | 0.0556 | 21703 | 5205 | 4818
+02. 6-12 h | 102796 | 0.0702 | 0.0699 | 0.0671 | 20565 | 6361 | 5898
+03. 12-24 h | 205317 | 0.0704 | 0.0698 | 0.0697 | 39305 | 14322 | 12940
+04. 24-48 h | 409158 | 0.0696 | 0.0702 | 0.0767 | 73253 | 33948 | 28423
+05. 48-72 h | 192591 | 0.0716 | 0.0762 | 0.09 | 34272 | 19060 | 15945
+
+######## F. DAILY FORECASTS
+-- F1 daily forecasts by lead days
+lead_days | n | targets
+-1 | 115 | 115
+0 | 17357 | 729
+1 | 17357 | 729
+2 | 17242 | 729
+-- F2 min/avg/max consistency of daily forecasts
+n | inconsistent
+52071 | 7
+-- F3 daily error by lead days
+lead_days | n | min_bias | min_mae | max_bias | max_mae | avg_bias | avg_mae
+0 | 16039 | 0.2206 | 0.6918 | -0.2591 | 0.7654 | -0.063 | 0.4752
+1 | 16004 | 0.2065 | 0.8666 | -0.2731 | 1.0189 | -0.0897 | 0.643
+2 | 15849 | 0.163 | 1.0117 | -0.2576 | 1.2106 | -0.1045 | 0.7845
+-- F4 daily error by city (lead 1 day)
+city_name | n | min_bias | min_mae | max_bias | max_mae
+Bruxelles | 7287 | 0.0587 | 0.8798 | -0.314 | 1.1144
+Londres | 1405 | -0.0236 | 0.4916 | -0.0733 | 0.387
+Paris | 7312 | 0.3979 | 0.9256 | -0.2706 | 1.0451
+-- F5 daily error publication rate on past dates
+eligible | with_error | pct
+51707 | 47892 | 92.62
+-- F6 rain/snow flags vs measured wet day (lead 1 day)
+will_it_rain | days | wet_pct | chance_mean | fc_mm_mean | sampled_mm_mean
+False | 11687 | 46.0 | 16.5248 | 0.2898 | 0.4053
+True | 4713 | 98.8 | 84.4235 | 4.7745 | 4.4217
+-- F7 sunrise/sunset availability
+n | sunrise | sunset | condition
+52071 | 52041 | 52041 | 52071
+
+######## G. DIMENSIONS
+-- G1 dim_condition categories
+category | is_day | codes | labelled | precipitation
+clear | False | 1 | 1 | 0
+clear | True | 1 | 1 | 0
+cloud | False | 3 | 3 | 0
+cloud | True | 3 | 3 | 0
+fog | False | 3 | 3 | 0
+fog | True | 2 | 2 | 0
+rain | False | 12 | 12 | 12
+rain | True | 13 | 13 | 13
+sleet | False | 4 | 4 | 4
+sleet | True | 4 | 4 | 4
+snow | False | 10 | 10 | 10
+snow | True | 10 | 10 | 10
+thunder | False | 4 | 4 | 3
+thunder | True | 4 | 4 | 3
+unknown | False | 1 | 1 | 0
+unknown | True | 1 | 1 | 0
+-- G2 dim_date span and weekend share
+first | last | days | weekend_days
+2026-01-19 | 2026-12-20 | 336 | 96
+
+######## H. ANOMALIES, TIMING AND COMPARABLE PERIODS
+-- H1 isolated temperature spikes per city and month
+city_name | month | hours | min_dev_fc | max_dev_fc
+Bruxelles | 2026-07 | 1 | -12.2 | -12.2
+Bruxelles | 2026-08 | 2 | -16.0 | 23.9
+Paris | 2026-08 | 2 | -18.6 | 28.6
+-- H2 isolated temperature spikes (detail, top 25)
+city_name | hour_utc | local_hour | prev_t | temperature_c | next_t | fc_near
+Paris | 2026-08-17T17:00:00+00:00 | 19 | 0.7 | 29.6 | 27.7 | 1.0
+Bruxelles | 2026-08-17T17:00:00+00:00 | 19 | -1.0 | 22.7 | 22.8 | -1.2
+Paris | 2026-08-17T06:00:00+00:00 | 8 | 19.1 | 0.8 | 0.9 | 19.4
+Bruxelles | 2026-08-17T06:00:00+00:00 | 8 | 15.0 | -0.4 | -0.6 | 15.6
+Bruxelles | 2026-07-29T11:00:00+00:00 | 13 | 31.5 | 21.9 | 35.0 | 34.1
+-- H3 spikes shared by the two cities at the same hour
+hour_utc | t_a | t_b | a | b
+2026-08-17T06:00:00+00:00 | -0.4 | 0.8 | Bruxelles | Paris
+2026-08-17T17:00:00+00:00 | 22.7 | 29.6 | Bruxelles | Paris
+-- H4 hourly error without the spikes, by lead time
+lead_bucket | n | bias | mae | rmse | median_abs
+01. 0-6 h | 102855 | -0.0679 | 1.0187 | 1.4947 | 0.7
+02. 6-12 h | 102766 | -0.0798 | 1.1033 | 1.7753 | 0.8
+03. 12-24 h | 205257 | -0.0903 | 1.1698 | 1.8746 | 0.8
+04. 24-48 h | 409038 | -0.1252 | 1.2815 | 2.0086 | 0.9
+05. 48-72 h | 192524 | -0.2001 | 1.4691 | 2.2307 | 1.1
+-- H5 short-range MAE against the observation shifted by k hours
+shift_h | n | mae | bias
+-2 | 102979 | 1.9769 | -0.0698
+-1 | 102963 | 1.4846 | -0.069
+0 | 102885 | 1.0242 | -0.0682
+1 | 102846 | 0.7697 | -0.0673
+2 | 102831 | 1.1554 | -0.0665
+3 | 102808 | 1.6258 | -0.0656
+-- H6 diurnal bias by season (lead 1-6 h)
+season | local_hour | n | bias
+1 hiver | 0 | 776 | -0.0427
+1 hiver | 1 | 755 | -0.0283
+1 hiver | 2 | 754 | -0.0479
+1 hiver | 3 | 729 | 0.0447
+1 hiver | 4 | 752 | 0.1699
+1 hiver | 5 | 738 | 0.1233
+1 hiver | 6 | 702 | 0.0929
+1 hiver | 7 | 746 | 0.0867
+1 hiver | 8 | 735 | 0.1645
+1 hiver | 9 | 728 | 0.0894
+1 hiver | 10 | 750 | 0.3859
+1 hiver | 11 | 724 | 0.5435
+1 hiver | 12 | 721 | 0.4583
+1 hiver | 13 | 738 | 0.3293
+1 hiver | 14 | 737 | 0.0373
+1 hiver | 15 | 748 | -0.1043
+1 hiver | 16 | 733 | -0.3475
+1 hiver | 17 | 762 | -0.5761
+1 hiver | 18 | 758 | -0.5772
+1 hiver | 19 | 737 | -0.3646
+1 hiver | 20 | 746 | -0.2816
+1 hiver | 21 | 727 | -0.3083
+1 hiver | 22 | 744 | -0.1047
+1 hiver | 23 | 760 | -0.2309
+2 printemps | 0 | 1091 | -0.6619
+2 printemps | 1 | 1110 | -0.4196
+2 printemps | 2 | 1086 | -0.5183
+2 printemps | 3 | 1092 | -0.351
+2 printemps | 4 | 1097 | 0.0019
+2 printemps | 5 | 1098 | 0.0571
+2 printemps | 6 | 1095 | 0.1627
+2 printemps | 7 | 1102 | 0.4166
+2 printemps | 8 | 1102 | 0.742
+2 printemps | 9 | 1102 | 0.8916
+2 printemps | 10 | 1097 | 0.7769
+2 printemps | 11 | 1091 | 0.4248
+2 printemps | 12 | 1091 | 0.2178
+2 printemps | 13 | 1099 | 0.1862
+2 printemps | 14 | 1099 | -0.1477
+2 printemps | 15 | 1099 | -0.3455
+2 printemps | 16 | 1093 | -0.65
+2 printemps | 17 | 1099 | -0.9663
+2 printemps | 18 | 1101 | -1.0727
+2 printemps | 19 | 1103 | -1.4083
+2 printemps | 20 | 1103 | -1.5442
+2 printemps | 21 | 1103 | -1.7085
+2 printemps | 22 | 1097 | -1.2444
+2 printemps | 23 | 1086 | -0.7541
+3 été | 0 | 1102 | -0.9219
+3 été | 1 | 1102 | -0.5796
+3 été | 2 | 1102 | -0.6768
+3 été | 3 | 1102 | -0.7527
+3 été | 4 | 1104 | -0.5294
+3 été | 5 | 1104 | -0.5197
+3 été | 6 | 1092 | -0.5273
+3 été | 7 | 1102 | -0.059
+3 été | 8 | 1102 | 0.8602
+3 été | 9 | 1102 | 1.223
+3 été | 10 | 1078 | 1.3749
+3 été | 11 | 1098 | 1.576
+3 été | 12 | 1098 | 1.5853
+3 été | 13 | 1100 | 1.5105
+3 été | 14 | 1100 | 1.3455
+3 été | 15 | 1100 | 1.1818
+3 été | 16 | 1100 | 0.9578
+3 été | 17 | 1104 | 0.6648
+3 été | 18 | 1104 | 0.352
+3 été | 19 | 1104 | -0.4121
+3 été | 20 | 1104 | -0.8892
+3 été | 21 | 1092 | -1.7114
+3 été | 22 | 1102 | -1.7173
+3 été | 23 | 1102 | -1.1695
+4 automne | 0 | 1344 | -0.3253
+4 automne | 1 | 1338 | -0.0024
+4 automne | 2 | 1358 | -0.1208
+4 automne | 3 | 1346 | -0.3104
+4 automne | 4 | 1346 | -0.2508
+4 automne | 5 | 1346 | -0.0081
+4 automne | 6 | 1346 | -0.1663
+4 automne | 7 | 1346 | -0.1753
+4 automne | 8 | 1344 | 0.2396
+4 automne | 9 | 1344 | 0.5778
+4 automne | 10 | 1344 | 0.889
+4 automne | 11 | 1344 | 1.1072
+4 automne | 12 | 1344 | 0.8054
+4 automne | 13 | 1345 | 0.6486
+4 automne | 14 | 1348 | 0.5711
+4 automne | 15 | 1349 | 0.133
+4 automne | 16 | 1350 | -0.1641
+4 automne | 17 | 1353 | -0.3958
+4 automne | 18 | 1354 | -0.6262
+4 automne | 19 | 1354 | -0.7869
+4 automne | 20 | 1352 | -0.5692
+4 automne | 21 | 1352 | -0.5678
+4 automne | 22 | 1352 | -0.4561
+4 automne | 23 | 1350 | -0.2228
+-- H7 city comparison on the common period (since London's first valid hour)
+city_name | lead_bucket | n | bias | mae
+Bruxelles | 01. 0-6 h | 8598 | 0.0011 | 0.5152
+Bruxelles | 02. 6-12 h | 8598 | -0.0156 | 0.5946
+Bruxelles | 03. 12-24 h | 17197 | -0.0131 | 0.6858
+Bruxelles | 04. 24-48 h | 34402 | -0.0192 | 0.7949
+Bruxelles | 05. 48-72 h | 16548 | -0.0434 | 0.9215
+Londres | 01. 0-6 h | 8571 | -0.0183 | 0.5172
+Londres | 02. 6-12 h | 8535 | -0.0176 | 0.5677
+Londres | 03. 12-24 h | 16960 | -0.0492 | 0.6361
+Londres | 04. 24-48 h | 33466 | -0.0578 | 0.7218
+Londres | 05. 48-72 h | 15823 | -0.089 | 0.8136
+Paris | 01. 0-6 h | 8598 | -0.0379 | 0.6499
+Paris | 02. 6-12 h | 8598 | -0.0583 | 0.714
+Paris | 03. 12-24 h | 17197 | -0.0693 | 0.7962
+Paris | 04. 24-48 h | 34402 | -0.0877 | 0.9142
+Paris | 05. 48-72 h | 16548 | -0.155 | 1.0495
+-- H8 forecast revision: |forecast at 48-72 h - forecast at 0-6 h| per target
+city_name | targets | mean_abs_revision | p90_abs_revision | mean_revision
+Bruxelles | 7542 | 0.8618 | 1.8333 | -0.0291
+Londres | 1331 | 0.6063 | 1.2833 | -0.0708
+Paris | 7542 | 0.8483 | 1.7858 | -0.0713
+-- H9 notable days per city and month (complete days)
+city_name | month | days | hot_30 | frost | wet_1mm | precip_sampled | gust_60
+Bruxelles | 2026-01 | 8 | 0 | 2 | 2 | 12.5 | 0
+Bruxelles | 2026-02 | 12 | 0 | 0 | 8 | 26.2 | 0
+Bruxelles | 2026-03 | 31 | 0 | 0 | 9 | 55.0 | 1
+Bruxelles | 2026-04 | 30 | 0 | 0 | 3 | 10.9 | 0
+Bruxelles | 2026-05 | 30 | 4 | 0 | 14 | 86.8 | 0
+Bruxelles | 2026-06 | 30 | 7 | 0 | 15 | 68.1 | 0
+Bruxelles | 2026-07 | 31 | 7 | 0 | 1 | 4.4 | 0
+Bruxelles | 2026-08 | 31 | 7 | 1 | 11 | 52.7 | 2
+Bruxelles | 2026-09 | 30 | 0 | 0 | 8 | 22.5 | 0
+Bruxelles | 2026-10 | 31 | 0 | 0 | 12 | 71.9 | 5
+Bruxelles | 2026-11 | 30 | 0 | 6 | 12 | 82.0 | 2
+Bruxelles | 2026-12 | 17 | 0 | 1 | 5 | 16.6 | 0
+Londres | 2026-10 | 12 | 0 | 0 | 7 | 41.6 | 4
+Londres | 2026-11 | 30 | 0 | 0 | 9 | 53.9 | 1
+Londres | 2026-12 | 17 | 0 | 0 | 7 | 39.3 | 0
+Paris | 2026-01 | 11 | 0 | 0 | 4 | 21.5 | 0
+Paris | 2026-02 | 13 | 0 | 0 | 6 | 27.4 | 0
+Paris | 2026-03 | 31 | 0 | 0 | 7 | 52.8 | 0
+Paris | 2026-04 | 30 | 0 | 0 | 3 | 8.3 | 0
+Paris | 2026-05 | 30 | 7 | 0 | 16 | 104.3 | 0
+Paris | 2026-06 | 30 | 12 | 0 | 8 | 30.0 | 0
+Paris | 2026-07 | 31 | 19 | 0 | 1 | 3.4 | 0
+Paris | 2026-08 | 31 | 14 | 0 | 9 | 28.5 | 1
+Paris | 2026-09 | 30 | 2 | 0 | 3 | 6.2 | 0
+Paris | 2026-10 | 31 | 0 | 0 | 8 | 51.8 | 3
+Paris | 2026-11 | 30 | 0 | 2 | 11 | 73.3 | 2
+Paris | 2026-12 | 17 | 0 | 2 | 5 | 15.8 | 0
+-- H10 unknown condition codes
+condition_code | is_day | label_fr | hours
+1036 | False | Brume de fumée | 60
+1036 | True | Brume de fumée | 27
+-- H11 daily forecasts with min > avg or avg > max
+city_name | target_local_date | lead_days | temperature_min_c | temperature_avg_c | temperature_max_c
+Paris | 2026-02-18 | 2 | 1.2 | 2.8 | 2.6
+Paris | 2026-02-18 | 2 | 1.2 | 2.8 | 2.6
+Paris | 2026-02-18 | 2 | 1.2 | 2.8 | 2.6
+Paris | 2026-02-18 | 2 | 1.2 | 2.8 | 2.6
+Paris | 2026-02-18 | 2 | 1.2 | 2.8 | 2.6
+Paris | 2026-02-18 | 2 | 1.2 | 2.8 | 2.6
+Paris | 2026-02-18 | 2 | 1.2 | 2.8 | 2.6
+-- H12 rain calibration per city (lead 1-24 h)
+city_name | p_bin | n | observed_pct
+Bruxelles | 000 | 52788 | 7.9
+Bruxelles | 001-19 | 73975 | 11.5
+Bruxelles | 020-39 | 27427 | 38.4
+Bruxelles | 040-59 | 6379 | 79.8
+Bruxelles | 060-79 | 10373 | 81.6
+Bruxelles | 080-100 | 16746 | 86.0
+Londres | 001-19 | 13300 | 13.8
+Londres | 020-39 | 16321 | 33.3
+Londres | 040-59 | 2275 | 90.9
+Londres | 060-79 | 1854 | 95.5
+Londres | 080-100 | 316 | 98.1
+Paris | 000 | 57649 | 8.8
+Paris | 001-19 | 83190 | 8.9
+Paris | 020-39 | 19721 | 45.1
+Paris | 040-59 | 3910 | 80.7
+Paris | 060-79 | 8787 | 76.0
+Paris | 080-100 | 15987 | 85.3
+-- H13 best observation shift per season and city (lead 1-6 h)
+city_name | period | shift_h | n | mae
+Bruxelles | hiver (UTC+0/+1) | 0 | 16240 | 0.8612
+Bruxelles | hiver (UTC+0/+1) | 1 | 16226 | 0.6966
+Bruxelles | hiver (UTC+0/+1) | 2 | 16226 | 0.8669
+Bruxelles | été (UTC+1/+2) | 0 | 30718 | 1.2264
+Bruxelles | été (UTC+1/+2) | 1 | 30715 | 0.8886
+Bruxelles | été (UTC+1/+2) | 2 | 30714 | 1.2969
+Londres | hiver (UTC+0/+1) | 0 | 6786 | 0.4987
+Londres | hiver (UTC+0/+1) | 1 | 6780 | 0.2513
+Londres | hiver (UTC+0/+1) | 2 | 6774 | 0.5396
+Londres | été (UTC+1/+2) | 0 | 1785 | 0.5875
+Londres | été (UTC+1/+2) | 1 | 1785 | 0.2627
+Londres | été (UTC+1/+2) | 2 | 1785 | 0.6402
+Paris | hiver (UTC+0/+1) | 0 | 16626 | 0.888
+Paris | hiver (UTC+0/+1) | 1 | 16613 | 0.776
+Paris | hiver (UTC+0/+1) | 2 | 16606 | 1.0658
+Paris | été (UTC+1/+2) | 0 | 30730 | 1.1234
+Paris | été (UTC+1/+2) | 1 | 30727 | 0.8299
+Paris | été (UTC+1/+2) | 2 | 30726 | 1.3805
+-- H14 hours far from the same local hour of the surrounding 15 days (|dev| >= 12 C)
+city_name | local_date | hours | first_hour | last_hour | t_min | t_max | normal_mean
+Bruxelles | 2026-08-13 | 2 | 2026-08-13T15:00:00+00:00 | 2026-08-13T16:00:00+00:00 | 37.4 | 37.8 | 25.3
+Bruxelles | 2026-08-14 | 5 | 2026-08-14T12:00:00+00:00 | 2026-08-14T16:00:00+00:00 | 37.4 | 38.7 | 24.9
+Bruxelles | 2026-08-17 | 11 | 2026-08-17T06:00:00+00:00 | 2026-08-17T16:00:00+00:00 | -1.4 | -0.4 | 20.4
+Paris | 2026-08-17 | 11 | 2026-08-17T06:00:00+00:00 | 2026-08-17T16:00:00+00:00 | 0.5 | 1.1 | 24.0
+-- H15 forecasts around the 17 August incident (lead 1-6 h, both cities)
+city_name | target_hour_utc | fc_median | fc_min | fc_max | n | observed
+Bruxelles | 2026-08-17T03:00:00+00:00 | 15.1 | 15.1 | 15.1 | 6 | 15.9
+Bruxelles | 2026-08-17T04:00:00+00:00 | 15.1 | 15.1 | 15.1 | 6 | 15.1
+Bruxelles | 2026-08-17T05:00:00+00:00 | 15.0 | 15.0 | 15.0 | 6 | 15.0
+Bruxelles | 2026-08-17T06:00:00+00:00 | 15.6 | 15.6 | 15.6 | 6 | -0.4
+Bruxelles | 2026-08-17T07:00:00+00:00 | 16.1 | -0.8 | 16.1 | 6 | -0.6
+Bruxelles | 2026-08-17T08:00:00+00:00 | 17.9 | -0.8 | 17.9 | 6 | -0.8
+Bruxelles | 2026-08-17T09:00:00+00:00 | 9.35 | -1.0 | 19.6 | 6 | -0.9
+Bruxelles | 2026-08-17T10:00:00+00:00 | -0.7 | -0.8 | 21.7 | 6 | -1.0
+Bruxelles | 2026-08-17T11:00:00+00:00 | -0.9 | -1.0 | 24.0 | 6 | -0.7
+Bruxelles | 2026-08-17T12:00:00+00:00 | -0.8 | -0.9 | -0.8 | 6 | -1.0
+Bruxelles | 2026-08-17T13:00:00+00:00 | -1.0 | -1.0 | -0.7 | 6 | -0.8
+Bruxelles | 2026-08-17T14:00:00+00:00 | -1.4 | -1.4 | -1.4 | 6 | -1.0
+Bruxelles | 2026-08-17T15:00:00+00:00 | -1.0 | -1.0 | -1.0 | 6 | -1.4
+Bruxelles | 2026-08-17T16:00:00+00:00 | -1.3 | -1.3 | -1.3 | 6 | -1.0
+Bruxelles | 2026-08-17T17:00:00+00:00 | -1.2 | -1.2 | -1.2 | 6 | 22.7
+Bruxelles | 2026-08-17T18:00:00+00:00 | -1.1 | -1.1 | 21.3 | 6 | 22.8
+Bruxelles | 2026-08-17T19:00:00+00:00 | -1.1 | -1.1 | 19.9 | 6 | 21.3
+Bruxelles | 2026-08-17T20:00:00+00:00 | 8.8 | -0.7 | 18.3 | 6 | 19.9
+Paris | 2026-08-17T03:00:00+00:00 | 19.6 | 19.6 | 19.6 | 6 | 20.0
+Paris | 2026-08-17T04:00:00+00:00 | 19.1 | 19.1 | 19.1 | 6 | 19.6
+Paris | 2026-08-17T05:00:00+00:00 | 18.8 | 18.8 | 18.8 | 6 | 19.1
+Paris | 2026-08-17T06:00:00+00:00 | 19.4 | 19.4 | 19.4 | 6 | 0.8
+Paris | 2026-08-17T07:00:00+00:00 | 20.5 | 0.7 | 20.5 | 6 | 0.9
+Paris | 2026-08-17T08:00:00+00:00 | 21.9 | 0.7 | 21.9 | 6 | 0.7
+Paris | 2026-08-17T09:00:00+00:00 | 12.25 | 0.7 | 23.8 | 6 | 1.1
+Paris | 2026-08-17T10:00:00+00:00 | 0.7 | 0.6 | 25.4 | 6 | 0.7
+Paris | 2026-08-17T11:00:00+00:00 | 0.55 | 0.5 | 27.0 | 6 | 0.6
+Paris | 2026-08-17T12:00:00+00:00 | 0.7 | 0.5 | 0.7 | 6 | 0.5
+Paris | 2026-08-17T13:00:00+00:00 | 0.5 | 0.5 | 0.5 | 6 | 0.7
+Paris | 2026-08-17T14:00:00+00:00 | 0.5 | 0.5 | 0.5 | 6 | 0.5
+Paris | 2026-08-17T15:00:00+00:00 | 0.7 | 0.7 | 0.7 | 6 | 0.5
+Paris | 2026-08-17T16:00:00+00:00 | 0.9 | 0.9 | 0.9 | 6 | 0.7
+Paris | 2026-08-17T17:00:00+00:00 | 1.0 | 1.0 | 1.0 | 6 | 29.6
+Paris | 2026-08-17T18:00:00+00:00 | 1.1 | 1.1 | 26.7 | 6 | 27.7
+Paris | 2026-08-17T19:00:00+00:00 | 1.3 | 1.3 | 25.6 | 6 | 26.7
+Paris | 2026-08-17T20:00:00+00:00 | 13.0 | 1.5 | 24.5 | 6 | 25.6
+
+INFO 62 results, 0 query errors: -
