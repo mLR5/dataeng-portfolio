@@ -35,7 +35,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install --quiet deltalake==1.2.1 pyarrow==21.0.0 duckdb==2.0.0 pytz
+      - run: python -m pip install --quiet deltalake==1.7.0 pyarrow==21.0.0 duckdb==2.0.0 pytz
       - name: Explore Gold
         env:
           EDA_OUTPUT: ${{ runner.temp }}/gold-eda.json

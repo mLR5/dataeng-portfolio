@@ -131,6 +131,7 @@ for name in TABLES:
     con.unregister("src")
     print(f"INFO load {name}: {scalar(f'select count(*) from {name}')} rows")
 
+# deltalake >= 1.6 is required: Databricks sets the v2Checkpoint reader feature.
 # City labels from the current registry version; joins use city_id only.
 con.execute("""create table city as select city_id, city_name, country_name, timezone
                from dim_city where is_current""")
