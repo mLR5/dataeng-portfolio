@@ -7,7 +7,7 @@ the workflow log is public too.
 
 The results feed the dashboard design: volumes and coverage, weather profiles,
 forecast skill and data quality. A JSON copy of every result is written to
-``EDA_OUTPUT`` (default ``gold-eda.json``) and printed between markers.
+``EDA_OUTPUT`` (default ``gold-eda.json``), uploaded as the workflow artifact.
 
 Gold 2.1.0 writes gold/weatherapi_v2_1. Until its first build exists the script
 falls back to gold/weatherapi_v2 (2.0.0): weather facts are identical, only the
@@ -239,6 +239,9 @@ show("C5 observation lag behind collection (minutes)", """
 
 # ---------------- D. Observed weather ----------------
 section("D. OBSERVED WEATHER")
+OBS_COLUMNS = {r[0] for r in con.execute(
+    "select column_name from information_schema.columns where table_name = 'obs'").fetchall()}
+print("INFO observation metrics absent from Gold: " + ", ".join(m for m in OBS_METRICS if m not in OBS_COLUMNS))
 profile = " union all ".join(
     f"""select city_name, '{m}' as metric, count({m}) as n,
                round(100.0 * (count(*) - count({m})) / count(*), 2) as null_pct,
@@ -246,7 +249,7 @@ profile = " union all ".join(
                avg({m}) as mean, quantile_cont({m}, 0.95) as p95, max({m}) as max,
                count(distinct {m}) as distinct_values
         from obs group by city_name"""
-    for m in OBS_METRICS)
+    for m in OBS_METRICS if m in OBS_COLUMNS)
 show("D1 metric profile per city", f"select * from ({profile}) order by metric, city_name")
 show("D2 monthly climate per city (local month)", """
     select city_name, strftime(local_date, '%Y-%m') as month, count(*) as hours,
@@ -294,7 +297,6 @@ show("D10 physical consistency alerts", """
            count(*) filter (where humidity_pct not between 0 and 100) as humidity_out,
            count(*) filter (where cloud_pct not between 0 and 100) as cloud_out,
            count(*) filter (where wind_gust_kph < wind_kph) as gust_below_wind,
-           count(*) filter (where dew_point_c > temperature_c + 0.5) as dew_above_temp,
            count(*) filter (where pressure_mb not between 940 and 1060) as pressure_out,
            count(*) filter (where temperature_c not between -30 and 45) as temp_out
     from obs group by 1 order by 1""")
@@ -427,11 +429,108 @@ show("G2 dim_date span and weekend share", """
     select min(date) as first, max(date) as last, count(*) as days,
            count(*) filter (where is_weekend) as weekend_days from dim_date""")
 
+
+# ---------------- H. Second pass: anomalies, timing and comparable periods ----------------
+section("H. ANOMALIES, TIMING AND COMPARABLE PERIODS")
+# Reference for each observed hour: median of the forecasts issued 1 to 6 h before.
+con.execute("""create table near as
+    select city_id, target_hour_utc as hour_utc, median(temperature_c) as fc_near, count(*) as n_fc
+    from fact_forecast_hourly where lead_time_hours <= 6 group by 1, 2""")
+con.execute("""create table obs_ctx as
+    select o.city_id, o.city_name, o.hour_utc, o.local_date, o.local_hour, o.temperature_c,
+           lag(o.temperature_c) over w as prev_t, lead(o.temperature_c) over w as next_t,
+           date_diff('hour', lag(o.hour_utc) over w, o.hour_utc) as prev_gap,
+           date_diff('hour', o.hour_utc, lead(o.hour_utc) over w) as next_gap, n.fc_near
+    from obs o left join near n using (city_id, hour_utc)
+    window w as (partition by o.city_id order by o.hour_utc)""")
+con.execute("""create table suspect as
+    select *, temperature_c - fc_near as dev_fc,
+           temperature_c - (prev_t + next_t) / 2 as dev_neighbours
+    from obs_ctx
+    where prev_gap = 1 and next_gap = 1
+      and abs(temperature_c - (prev_t + next_t) / 2) >= 6
+      and abs(temperature_c - fc_near) >= 6""")
+show("H1 isolated temperature spikes per city and month", """
+    select city_name, strftime(local_date, '%Y-%m') as month, count(*) as hours,
+           min(dev_fc) as min_dev_fc, max(dev_fc) as max_dev_fc
+    from suspect group by all order by all""")
+show("H2 isolated temperature spikes (detail, top 25)", """
+    select city_name, hour_utc, local_hour, prev_t, temperature_c, next_t, round(fc_near, 1) as fc_near
+    from suspect order by abs(dev_fc) desc limit 25""")
+show("H3 spikes shared by the two cities at the same hour", """
+    select a.hour_utc, a.temperature_c as t_a, b.temperature_c as t_b, a.city_name as a, b.city_name as b
+    from suspect a join suspect b on a.hour_utc = b.hour_utc and a.city_name < b.city_name
+    order by 1 limit 20""")
+show("H4 hourly error without the spikes, by lead time", f"""
+    select {LEAD_BUCKET} as lead_bucket, count(*) as n, avg(e.temperature_error_c) as bias,
+           avg(e.absolute_temperature_error_c) as mae, sqrt(avg(e.squared_temperature_error_c)) as rmse,
+           median(e.absolute_temperature_error_c) as median_abs
+    from fact_forecast_hourly_error e join fact_forecast_hourly f using (city_id, target_hour_utc, issued_at_utc)
+    where not exists (select 1 from suspect s where s.city_id = e.city_id and s.hour_utc = e.target_hour_utc)
+    group by 1 order by 1""")
+# Timing test: compare forecasts (lead 1-6 h) with the observation k hours later.
+con.execute("""create table fc_short as
+    select city_id, target_hour_utc, temperature_c as fc_t, local_hour
+    from fact_forecast_hourly where lead_time_hours <= 6""")
+show("H5 short-range MAE against the observation shifted by k hours", " union all ".join(
+    f"""select {k} as shift_h, count(*) as n, avg(abs(f.fc_t - o.temperature_c)) as mae,
+               avg(f.fc_t - o.temperature_c) as bias
+        from fc_short f join fact_observation_hourly o
+          on o.city_id = f.city_id and o.hour_utc = f.target_hour_utc + interval ({k}) hour"""
+    for k in (-2, -1, 0, 1, 2, 3)) + " order by shift_h")
+show("H6 diurnal bias by season (lead 1-6 h)", """
+    select case when month(target_hour_utc) in (12, 1, 2) then '1 hiver'
+                when month(target_hour_utc) in (3, 4, 5) then '2 printemps'
+                when month(target_hour_utc) in (6, 7, 8) then '3 été' else '4 automne' end as season,
+           f.local_hour, count(*) as n, avg(f.fc_t - o.temperature_c) as bias
+    from fc_short f join fact_observation_hourly o
+      on o.city_id = f.city_id and o.hour_utc = f.target_hour_utc
+    group by all order by all""")
+show("H7 city comparison on the common period (since London's first valid hour)", f"""
+    with start as (select max(m) as t from (select min(hour_utc) as m from fact_observation_hourly group by city_id))
+    select c.city_name, {LEAD_BUCKET} as lead_bucket, count(*) as n, avg(e.temperature_error_c) as bias,
+           avg(e.absolute_temperature_error_c) as mae
+    from fact_forecast_hourly_error e join fact_forecast_hourly f using (city_id, target_hour_utc, issued_at_utc)
+    join city c using (city_id) where e.target_hour_utc >= (select t from start)
+    group by all order by all""")
+show("H8 forecast revision: |forecast at 48-72 h - forecast at 0-6 h| per target", """
+    with t as (select city_id, target_hour_utc,
+                      avg(temperature_c) filter (where lead_time_hours > 48) as far,
+                      avg(temperature_c) filter (where lead_time_hours <= 6) as near
+               from fact_forecast_hourly group by 1, 2)
+    select c.city_name, count(*) as targets, avg(abs(far - near)) as mean_abs_revision,
+           quantile_cont(abs(far - near), 0.9) as p90_abs_revision, avg(far - near) as mean_revision
+    from t join city c using (city_id) where far is not null and near is not null group by 1 order by 1""")
+# Daily indicators for KPI tiles (complete local days only).
+con.execute("""create table day as
+    select city_id, city_name, local_date, count(*) as n, min(temperature_c) as tmin,
+           max(temperature_c) as tmax, avg(temperature_c) as tavg, sum(precipitation_mm) as precip,
+           max(wind_gust_kph) as gust
+    from obs group by all having count(*) >= 23""")
+show("H9 notable days per city and month (complete days)", """
+    select city_name, strftime(local_date, '%Y-%m') as month, count(*) as days,
+           count(*) filter (where tmax >= 30) as hot_30, count(*) filter (where tmin < 0) as frost,
+           count(*) filter (where precip >= 1) as wet_1mm, round(sum(precip), 1) as precip_sampled,
+           count(*) filter (where gust >= 60) as gust_60
+    from day group by all order by all""")
+show("H10 unknown condition codes", """
+    select o.condition_code, o.is_day, d.label_fr, count(*) as hours
+    from obs o join dim_condition d using (condition_code, is_day)
+    where d.category = 'unknown' group by all order by 4 desc""")
+show("H11 daily forecasts with min > avg or avg > max", """
+    select c.city_name, f.target_local_date, f.lead_days, f.temperature_min_c, f.temperature_avg_c, f.temperature_max_c
+    from fact_forecast_daily f join city c using (city_id)
+    where not (temperature_min_c <= temperature_avg_c and temperature_avg_c <= temperature_max_c)""")
+show("H12 rain calibration per city (lead 1-24 h)", """
+    select c.city_name,
+           case when p = 0 then '000' when p < 20 then '001-19' when p < 40 then '020-39'
+                when p < 60 then '040-59' when p < 80 then '060-79' else '080-100' end as p_bin,
+           count(*) as n, round(100.0 * avg(rained), 1) as observed_pct
+    from rain r join city c using (city_id) where lead_bucket < '04'
+    group by all order by all""")
+
 # ---------------- Output ----------------
 with open(OUTPUT, "w", encoding="utf-8") as handle:
     json.dump(results, handle, ensure_ascii=False)
-print("\nEDA_JSON_BEGIN")
-print(json.dumps(results, ensure_ascii=False, separators=(",", ":")))
-print("EDA_JSON_END")
 errors = [name for name, value in results.items() if isinstance(value, dict) and "error" in value]
 print(f"\nINFO {len(results)} results, {len(errors)} query errors: {', '.join(errors) or '-'}")
