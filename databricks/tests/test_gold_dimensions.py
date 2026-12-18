@@ -153,11 +153,10 @@ def test_gold_city_first_collection_comes_from_any_valid_table(spark):
         quarantine=[_row(gold.QUARANTINE, city_query="Londres", scope="row", code="location_mismatch")])
     rows = gold._gold_dim_city(spark, inputs).orderBy("city_id", "valid_from_utc").collect()
     london = [r for r in rows if r.city_id == "gb_london"]
-    # Origin version without validated coordinates, then one version per change.
+    # One version from the origin with the registry reference point: the provider
+    # coordinates of each collection (51.50/-0.11 then 51.51/-0.12) open no version.
     assert [(r.valid_from_utc, r.latitude, r.longitude) for r in london] == [
-        (gold.GOLD_CITY_VALID_FROM_ORIGIN.replace(tzinfo=None), None, None),
-        (first.replace(tzinfo=None), 51.50, -0.11),
-        (later.replace(tzinfo=None), 51.51, -0.12),
+        (gold.GOLD_CITY_VALID_FROM_ORIGIN.replace(tzinfo=None), *gold.GOLD_CITY_REFERENCE_COORDINATES["gb_london"]),
     ]
     assert {r.first_collected_at_utc for r in london} == {first.replace(tzinfo=None)}
     assert all(r.timezone == "Europe/London" for r in london)

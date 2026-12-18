@@ -14,8 +14,11 @@ from pyspark.sql import types as T
 
 
 # 2.0.0: incremental MERGE loads, dim_city SCD 2 (city_sk) and dim_condition SCD 1.
-# The contract forbids mixing versions in one root: 2.0.0 writes gold/weatherapi_v2.
-GOLD_VERSION = "2.0.0"
+# 2.1.0: dim_city versions come from reviewed registry changes only; the coordinates
+# WeatherAPI returns per collection no longer open versions (they moved between a
+# few provider points, which made almost one version per collection).
+# The contract forbids mixing versions in one root: 2.1.0 writes gold/weatherapi_v2_1.
+GOLD_VERSION = "2.1.0"
 # v4's historical coverage acceptance applies to these two cities; London has
 # no geographically valid observations before 19 October 2026.
 GOLD_COVERAGE_REQUIRED_CITIES = ("fr_paris", "be_brussels")
@@ -216,18 +219,33 @@ GOLD_CITY_SK_INSTANTS = {
     "fact_forecast_daily_error": "issued_at_utc",
 }
 
-# SCD 2 of dim_city. The first version of every city starts at this fixed origin
-# (no validated coordinates yet) so that rejected collections before the first
-# valid row still resolve a version. Never the job time.
+# SCD 2 of dim_city. The first version of every city starts at this fixed origin so
+# that collections before the first valid row (London's geographic rejections)
+# still resolve a version. Never the job time.
 GOLD_CITY_VALID_FROM_ORIGIN = datetime(1970, 1, 1, tzinfo=timezone.utc)
+# Every tracked attribute comes from the reviewed registry, never from a collection:
+# latitude and longitude are the city's reference point below. WeatherAPI answers
+# with coordinates that move between a few nearby provider points from one
+# collection to the next (up to 0.4 degree in Brussels), which describes the
+# response, not the city. Those coordinates stay per collection in Silver and in
+# the city_locations control ledger.
 GOLD_CITY_TRACKED_ATTRIBUTES = (
     "city_name", "country_name", "latitude", "longitude", "timezone", "is_active",
 )
-# WeatherAPI supplies 4 decimals; rounding keeps float noise from creating versions.
+# Reference point of each city: the coordinates the Bronze collector sends to
+# WeatherAPI (functions/shared/config.py CITY_QUERIES). Keep both in step; a
+# change is a reviewed registry change below, not an edit of this table.
+GOLD_CITY_REFERENCE_COORDINATES = {
+    "fr_paris": (48.8566, 2.3522),
+    "gb_london": (51.5074, -0.1278),
+    "be_brussels": (50.8503, 4.3517),
+}
+# WeatherAPI supplies 4 decimals; the location ledger keeps them rounded.
 GOLD_CITY_COORDINATE_DECIMALS = 4
 # Reviewed registry changes: (city_id, effective_from_utc, {attribute: value}).
-# The version starts at the first collection at or after the effective instant,
-# identically in full and incremental builds. Empty for GOLD_VERSION 2.0.0.
+# The only source of new dim_city versions. The version starts at the first
+# collection at or after the effective instant, identically in full and
+# incremental builds. Empty for GOLD_VERSION 2.1.0.
 GOLD_CITY_REGISTRY_CHANGES = ()
 GOLD_CITY_SK_LENGTH = 16
 GOLD_CITY_SK_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"  # Spark: yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'
