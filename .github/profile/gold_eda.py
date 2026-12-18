@@ -529,6 +529,31 @@ show("H12 rain calibration per city (lead 1-24 h)", """
     from rain r join city c using (city_id) where lead_bucket < '04'
     group by all order by all""")
 
+show("H13 best observation shift per season and city (lead 1-6 h)", " union all ".join(
+    f"""select c.city_name, case when month(f.target_hour_utc) in (11, 12, 1, 2, 3) then 'hiver (UTC+0/+1)'
+                                 else 'été (UTC+1/+2)' end as period,
+               {k} as shift_h, count(*) as n, avg(abs(f.fc_t - o.temperature_c)) as mae
+        from fc_short f join fact_observation_hourly o
+          on o.city_id = f.city_id and o.hour_utc = f.target_hour_utc + interval ({k}) hour
+        join city c on c.city_id = f.city_id group by all"""
+    for k in (0, 1, 2)) + " order by 1, 2, 3")
+show("H14 hours far from the same local hour of the surrounding 15 days (|dev| >= 12 C)", """
+    with t as (select city_name, local_date, local_hour, hour_utc, temperature_c,
+                      avg(temperature_c) over (partition by city_id, local_hour order by local_date
+                          range between interval 7 day preceding and interval 7 day following) as normal
+               from obs)
+    select city_name, local_date, count(*) as hours, min(hour_utc) as first_hour, max(hour_utc) as last_hour,
+           min(temperature_c) as t_min, max(temperature_c) as t_max, round(avg(normal), 1) as normal_mean
+    from t where abs(temperature_c - normal) >= 12 group by all order by 2, 1""")
+show("H15 forecasts around the 17 August incident (lead 1-6 h, both cities)", """
+    select c.city_name, f.target_hour_utc, median(f.temperature_c) as fc_median, min(f.temperature_c) as fc_min,
+           max(f.temperature_c) as fc_max, count(*) as n, any_value(o.temperature_c) as observed
+    from fact_forecast_hourly f join city c using (city_id)
+    left join fact_observation_hourly o on o.city_id = f.city_id and o.hour_utc = f.target_hour_utc
+    where f.target_hour_utc between timestamptz '2026-08-17 03:00:00+00' and timestamptz '2026-08-17 20:00:00+00'
+      and f.lead_time_hours <= 6
+    group by all order by 1, 2""")
+
 # ---------------- Output ----------------
 with open(OUTPUT, "w", encoding="utf-8") as handle:
     json.dump(results, handle, ensure_ascii=False)
