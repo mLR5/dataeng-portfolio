@@ -147,3 +147,9 @@ show("complete local days (Europe/Paris and Europe/London) per city and rule", "
                       count(*) as hours from cov group by 1, 2, 3)
     select rule, city_id, count(*) as days, sum((hours >= 23)::int) as days_23h_or_more,
            sum((hours = 24)::int) as days_24h from d group by 1, 2 order by 2, 1""")
+show("Gold coverage gate (observed / expected hours over each city's span) per rule", """
+    select rule, city_id, count(*) as observed_hours,
+           round(100.0 * count(*) / (epoch(max(hour_utc) - min(hour_utc)) / 3600 + 1), 2) as coverage_pct,
+           round(100.0 * count(*) filter (where hour_utc >= timestamptz '2026-06-01')
+                 / (epoch(max(hour_utc) - greatest(min(hour_utc), timestamptz '2026-06-01')) / 3600 + 1), 2) as since_june_pct
+    from cov group by 1, 2 order by 2, 1""")
