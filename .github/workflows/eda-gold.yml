@@ -1,12 +1,13 @@
-name: Gold exploratory analysis (read-only)
+name: Gold verification and exploratory analysis (read-only)
 
-# Dashboard design input: reads the latest complete Gold build (versions pinned
-# by its manifest) with delta-rs and prints aggregated tables only: no key,
-# path, blob name or ingestion identifier. Writes nothing to storage.
+# Verifies the Gold 2.1.0 builds against the frozen 2.0.0 root, then profiles the
+# latest complete Gold build for the dashboards. Versions are pinned by the build
+# manifests; both scripts print counts and aggregates only: no key, path, blob
+# name or ingestion identifier. Writes nothing to storage.
 on:
   push:
     branches: [claude/serene-brahmagupta-ti0kc2, validation/gold-eda]
-    paths: ['.github/workflows/eda-gold.yml', '.github/profile/gold_eda.py']
+    paths: ['.github/workflows/eda-gold.yml', '.github/profile/gold_eda.py', '.github/profile/gold_verify_v2_1.py']
   workflow_dispatch:
 
 permissions:
@@ -36,7 +37,10 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install --quiet deltalake==1.7.0 pyarrow==21.0.0 duckdb==2.0.0 pytz
+      - name: Verify Gold 2.1.0
+        run: python -I .github/profile/gold_verify_v2_1.py
       - name: Explore Gold
+        if: always()
         env:
           EDA_OUTPUT: ${{ runner.temp }}/gold-eda.json
         run: python -I .github/profile/gold_eda.py
