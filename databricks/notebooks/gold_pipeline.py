@@ -296,7 +296,7 @@ def gold_affected_windows(new_inputs):
     """
     obs = new_inputs[OBSERVATION_TABLE].select(
         "city_id", F.col("collected_at_utc").alias("_c"),
-        F.date_trunc("hour", F.col("observed_at_utc") + F.expr("INTERVAL 30 MINUTES")).alias("_t"))
+        gold_observation_hour(F.col("observed_at_utc")).alias("_t"))
     hourly = new_inputs[FORECAST_TABLE].select(
         "city_id", F.col("collected_at_utc").alias("_c"), F.col("target_at_utc").alias("_t"))
     daily = new_inputs[FORECAST_DAILY_TABLE]

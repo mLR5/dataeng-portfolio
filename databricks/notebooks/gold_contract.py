@@ -17,8 +17,12 @@ from pyspark.sql import types as T
 # 2.1.0: dim_city versions come from reviewed registry changes only; the coordinates
 # WeatherAPI returns per collection no longer open versions (they moved between a
 # few provider points, which made almost one version per collection).
-# The contract forbids mixing versions in one root: 2.1.0 writes gold/weatherapi_v2_1.
-GOLD_VERSION = "2.1.0"
+# 2.2.0: an observation belongs to the hourly slot containing it (10:45 -> 10:00), not
+# to the nearest hour (10:45 -> 11:00): WeatherAPI's current value is that slot's value,
+# so 2.1.0 scored each forecast against the previous hour. The latest observation of
+# the slot wins.
+# The contract forbids mixing versions in one root: 2.2.0 writes gold/weatherapi_v2_2.
+GOLD_VERSION = "2.2.0"
 # v4's historical coverage acceptance applies to these two cities; London has
 # no geographically valid observations before 19 October 2026.
 GOLD_COVERAGE_REQUIRED_CITIES = ("fr_paris", "be_brussels")
@@ -245,7 +249,7 @@ GOLD_CITY_COORDINATE_DECIMALS = 4
 # Reviewed registry changes: (city_id, effective_from_utc, {attribute: value}).
 # The only source of new dim_city versions. The version starts at the first
 # collection at or after the effective instant, identically in full and
-# incremental builds. Empty for GOLD_VERSION 2.1.0.
+# incremental builds. Empty since GOLD_VERSION 2.1.0.
 GOLD_CITY_REGISTRY_CHANGES = ()
 GOLD_CITY_SK_LENGTH = 16
 GOLD_CITY_SK_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"  # Spark: yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'

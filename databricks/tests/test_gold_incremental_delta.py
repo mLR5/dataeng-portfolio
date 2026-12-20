@@ -116,12 +116,12 @@ def test_scenario_exercises_late_truth_canonical_change_and_city_versions(scenar
     earlier = {str(r["collected_at_utc"]) for r in states[1]["dim_collection"]}
     assert not errors[1]
     assert len([e for e in errors[2] if e["issued_at_utc"] in earlier]) > 2
-    # The closer late observation of 00:00 UTC (L_2, batch 2) replaced C_2's.
+    # The later observation of the 00:00 UTC slot (L_2, batch 2) replaced C_2's.
     def canonical(state, hour):
         return {o["city_id"]: (o["distance_to_hour_min"], o["temperature_c"])
                 for o in state["fact_observation_hourly"] if str(o["hour_utc"]) == hour}
     first, after = canonical(states[0], "2026-10-18 00:00:00"), canonical(states[1], "2026-10-18 00:00:00")
-    assert {d for d, _ in first.values()} == {5.0} and {d for d, _ in after.values()} == {0.0}
+    assert {d for d, _ in first.values()} == {5.0} and {d for d, _ in after.values()} == {30.0}
     assert all(after[c][1] == pytest.approx(first[c][1] + 1.5) for c in first)
     # Daily errors of 18 October appear with a complete day, then follow L_20's truth.
     def day_avg(state):

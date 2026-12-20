@@ -1,15 +1,17 @@
 # Contrat Gold WeatherAPI : dimensions et faits
 
-Version du traitement : `GOLD_VERSION = "2.1.0"`. Schémas exécutables, nullabilité,
+Version du traitement : `GOLD_VERSION = "2.2.0"`. Schémas exécutables, nullabilité,
 clés et relations : [gold_contract.py](../databricks/notebooks/gold_contract.py).
 
 La version 2.0.0 ajoute le chargement incrémental par MERGE, `dim_city` en SCD 2
 (clé de substitution `city_sk` reportée dans chaque fait) et `dim_condition` en
 SCD 1. La version 2.1.0 corrige la SCD 2 : seules les modifications revues du
 registre ouvrent une version de ville (voir « Dimensions et suivi des collectes »).
-Elle écrit dans une nouvelle racine, `gold/weatherapi_v2_1` : les racines 1.0.0
-`gold/weatherapi` et 2.0.0 `gold/weatherapi_v2` restent sur le stockage et ne sont
-plus alimentées.
+La version 2.2.0 rattache chaque observation au créneau horaire qui la contient,
+et non plus à l'heure la plus proche (voir « Observation canonique »). Elle écrit
+dans une nouvelle racine, `gold/weatherapi_v2_2` : les racines 1.0.0
+`gold/weatherapi`, 2.0.0 `gold/weatherapi_v2` et 2.1.0 `gold/weatherapi_v2_1`
+restent sur le stockage et ne sont plus alimentées.
 
 Ce contrat implémente l'étape 4 du modèle WeatherAPI v4 : quatre dimensions et six
 faits. `agg_city_daily`, les vues du dashboard et `features_city_hourly` appartiennent
@@ -197,17 +199,31 @@ comptabilisé comme une ligne météo fictive.
 
 ## Observation canonique et conditions facultatives
 
-L'heure canonique est `date_trunc('hour', observed_at_utc + INTERVAL 30 MINUTES)`.
-Les observations candidates d'une même ville et d'une même heure sont départagées
-par distance croissante à l'heure canonique, puis instant de collecte croissant,
-instant observé croissant, identifiant d'ingestion et empreinte de source dans
-l'ordre lexical. À distance égale, la capture la plus ancienne reste prioritaire.
-`distance_to_hour_min` conserve l'écart absolu entre l'heure canonique et l'instant
-effectivement observé.
+L'heure canonique est le créneau horaire qui contient l'observation :
+`date_trunc('hour', observed_at_utc)`. Une observation de 10 h 45 appartient au
+créneau de 10 h. Les observations candidates d'une même ville et d'un même créneau
+sont départagées par instant observé décroissant, puis instant de collecte
+décroissant, identifiant d'ingestion et empreinte de source dans l'ordre lexical :
+la dernière valeur connue du créneau l'emporte. `distance_to_hour_min` est le
+nombre de minutes entre le début du créneau et l'instant observé (0 à 59,99).
+
+**Pourquoi la 2.2.0.** Jusqu'en 2.1.0, l'heure canonique arrondissait à l'heure la
+plus proche (`observed_at_utc + 30 min`). Or la valeur « courante » de WeatherAPI
+est celle du créneau qui contient `last_updated` : sur le Silver v2, elle égale le
+créneau horaire de la même réponse dans 95,9 % des observations de hh:45 et
+84,4 % de celles de hh:00. L'arrondi rattachait donc les observations de hh:45
+(88 % du total) à l'heure suivante, et chaque erreur horaire comparait la
+prévision de H à la valeur de H-1. Avec le créneau, la MAE des prévisions à 0–6 h
+passe de 1,02 à 0,75 °C, et à 24–48 h de 1,28 à 1,09 °C
+([eda/silver-timing-2026-12-20.txt](eda/silver-timing-2026-12-20.txt), T4).
+
+Un créneau sans valeur reste vide : quand une collecte renvoie hh:00 et la
+suivante hh:45, les deux décrivent le même créneau et le suivant n'a pas
+d'observation. C'était fréquent de janvier à mai 2026 (un quart des observations à
+hh:00), rare depuis juin.
 
 La date et l'heure locales sont celles de **l'heure canonique**, pas celles de
-l'instant brut : une observation à 23 h 45 peut appartenir au jour suivant après
-arrondi. Les répétitions d'heure locale au changement d'heure gardent deux clés
+l'instant brut ; une observation à 23 h 45 reste sur son jour. Les répétitions d'heure locale au changement d'heure gardent deux clés
 UTC distinctes.
 
 Une relation de condition n'est résolue que si son code est disponible et son

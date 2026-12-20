@@ -3,9 +3,10 @@
 Only identity, collection instant, observation instant, Paris provider latitude
 and the observed temperature change; forecasts and every other value are the real
 fixture's. Collections C_k are hourly from 2026-10-17 22:10 UTC (00:10 in Paris)
-and observe five minutes earlier, so their canonical hours cover the whole local
-day of 18 October. Late collections L_k observe exactly on the hour: they arrive
-in a later batch and replace the canonical observation of C_k.
+and observe five minutes earlier, so their canonical hours (the slot containing
+the observation) cover the whole local day of 18 October. Late collections L_k
+observe later in the same slot: they arrive in a later batch and replace the
+canonical observation of C_k.
 """
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -62,11 +63,11 @@ def regular(k):
 
 
 def late(k):
-    """L_k: collected 7 minutes before C_k, observed exactly on C_k's canonical hour."""
+    """L_k: observed 30 minutes into C_k's canonical slot, collected 23 minutes after C_k."""
     hour = START - timedelta(minutes=10) + timedelta(hours=k)
-    latitude = PARIS_MOVED if 12 < k <= 18 else PARIS_LATITUDE  # provider point at that time
-    return bronze_variant(hour + timedelta(minutes=3), observed=hour, paris_latitude=latitude,
-                          temperature_shift=1.5)
+    latitude = PARIS_MOVED if 12 <= k < 18 else PARIS_LATITUDE  # provider point at that time
+    return bronze_variant(hour + timedelta(minutes=33), observed=hour + timedelta(minutes=30),
+                          paris_latitude=latitude, temperature_shift=1.5)
 
 
 def batches():

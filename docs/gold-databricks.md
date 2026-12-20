@@ -39,10 +39,10 @@ minutes. Une erreur Gold fait échouer le job ; les notifications e-mail suivent
 la variable GitHub `DATABRICKS_ALERT_EMAILS` déjà existante.
 
 Terraform transmet `silver_root`, `gold_root`, `uc_schema` et
-`full_rebuild_weekday = "6"` au notebook. La racine de production Gold 2.1.0 est
-`abfss://datalake@<compte>.dfs.core.windows.net/gold/weatherapi_v2_1` ; le schéma
-est `<projet>_<env>.gold`. Les racines 1.0.0 `gold/weatherapi` et 2.0.0
-`gold/weatherapi_v2` restent sur le stockage, ne sont plus alimentées et peuvent
+`full_rebuild_weekday = "6"` au notebook. La racine de production Gold 2.2.0 est
+`abfss://datalake@<compte>.dfs.core.windows.net/gold/weatherapi_v2_2` ; le schéma
+est `<projet>_<env>.gold`. Les racines 1.0.0 `gold/weatherapi`, 2.0.0
+`gold/weatherapi_v2` et 2.1.0 `gold/weatherapi_v2_1` restent sur le stockage, ne sont plus alimentées et peuvent
 servir de comparaison : le contrat interdit de mélanger deux versions dans une
 racine. Le catalogue, le schéma Gold,
 l'emplacement externe `gold/` et les droits du principal existaient déjà.
@@ -51,7 +51,7 @@ L'enregistrement Unity Catalog suit la même règle que Silver : un nom déjà
 enregistré ailleurs (une racine précédente) est **déplacé**. Seule la définition de la
 table EXTERNAL est supprimée, jamais ses fichiers, puis la table est recréée sur
 le nouveau chemin. Une table MANAGED du même nom est refusée. Le premier run
-après déploiement construit `weatherapi_v2_1` en complet, puis déplace les dix noms.
+après déploiement construit `weatherapi_v2_2` en complet, puis déplace les dix noms.
 
 ## Tables et publication
 

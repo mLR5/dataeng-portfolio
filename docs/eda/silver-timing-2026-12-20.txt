@@ -59,6 +59,75 @@ shift_h | n | mae
 -- margin between the last response and its slot (minutes)
 p50 | p90
 59.9997 | 59.9999
-with:
-  name: gold-eda
-  path: /home/runner/work/_temp/gold-eda.json
+
+######## T4. SLOT CONTAINING THE OBSERVATION (GOLD 2.2.0 CANDIDATE)
+-- current vs slot floor(observed) + k of the same response, by observed minute
+observed_minute | shift_h | n | mae | equal_pct
+00 | -1 | 1953 | 0.8388 | 21.1
+00 | 0 | 2045 | 0.18 | 84.4
+00 | 1 | 2044 | 1.3777 | 6.5
+45 | -1 | 14216 | 1.0494 | 4.4
+45 | 0 | 14823 | 0.0357 | 95.9
+45 | 1 | 15327 | 0.9272 | 8.5
+other | -1 | 116 | 0.9129 | 5.2
+other | 0 | 122 | 0.0344 | 94.3
+other | 1 | 124 | 0.8323 | 5.6
+-- observations per slot under each rule
+rule | n_obs | slots
+containing slot (2.2.0) | 1 | 14809
+containing slot (2.2.0) | 2 | 1324
+containing slot (2.2.0) | 3 | 6
+containing slot (2.2.0) | 4 | 5
+containing slot (2.2.0) | 5 | 1
+nearest hour (2.1.0) | 1 | 17174
+nearest hour (2.1.0) | 2 | 141
+nearest hour (2.1.0) | 3 | 4
+nearest hour (2.1.0) | 4 | 8
+-- forecast MAE at 0-6 h lead by truth rule and shift
+rule | shift_h | n | mae | bias
+nearest | 0 | 103749 | 1.021 | -0.0705
+nearest | 1 | 103710 | 0.7678 | -0.0695
+slot_earliest | 0 | 96656 | 0.7536 | -0.0629
+slot_earliest | 1 | 96630 | 1.1182 | -0.0645
+slot_latest | 0 | 96656 | 0.749 | -0.0613
+slot_latest | 1 | 96630 | 1.1325 | -0.0629
+-- forecast MAE at 24-48 h lead by truth rule and shift
+rule | shift_h | n | mae | bias
+nearest | 0 | 412614 | 1.2804 | -0.1267
+nearest | 1 | 412558 | 1.1038 | -0.1264
+slot_earliest | 0 | 384515 | 1.0969 | -0.113
+slot_earliest | 1 | 384447 | 1.336 | -0.1152
+slot_latest | 0 | 384515 | 1.0941 | -0.1112
+slot_latest | 1 | 384447 | 1.3489 | -0.1134
+
+######## T5. HOURLY AND DAILY COVERAGE UNDER EACH RULE
+-- observed hours and minute-00 observations per month
+month | obs | minute_00 | hours_nearest | hours_slot
+2026-01 | 586 | 259 | 546 | 438
+2026-02 | 1333 | 536 | 1205 | 1051
+2026-03 | 1486 | 420 | 1485 | 1204
+2026-04 | 1438 | 337 | 1440 | 1185
+2026-05 | 1479 | 357 | 1477 | 1229
+2026-06 | 1434 | 13 | 1434 | 1421
+2026-07 | 1486 | 17 | 1486 | 1469
+2026-08 | 1488 | 16 | 1488 | 1472
+2026-09 | 1440 | 27 | 1440 | 1413
+2026-10 | 1796 | 35 | 1789 | 1759
+2026-11 | 2160 | 16 | 2160 | 2144
+2026-12 | 1374 | 14 | 1377 | 1360
+-- complete local days (Europe/Paris and Europe/London) per city and rule
+rule | city_id | days | days_23h_or_more | days_24h
+nearest | be_brussels | 336 | 313 | 304
+slot | be_brussels | 336 | 181 | 127
+nearest | fr_paris | 336 | 317 | 305
+slot | fr_paris | 336 | 210 | 174
+nearest | gb_london | 63 | 61 | 60
+slot | gb_london | 63 | 60 | 54
+-- Gold coverage gate (observed / expected hours over each city's span) per rule
+rule | city_id | observed_hours | coverage_pct | since_june_pct
+nearest | be_brussels | 7900 | 98.42 | 99.92
+slot | be_brussels | 7203 | 89.73 | 97.94
+nearest | fr_paris | 7947 | 99.0 | 99.92
+slot | fr_paris | 7472 | 93.09 | 99.34
+nearest | gb_london | 1480 | 100.0 | 100.0
+slot | gb_london | 1470 | 99.39 | 99.39

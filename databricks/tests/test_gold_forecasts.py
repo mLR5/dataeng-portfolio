@@ -46,7 +46,7 @@ def test_hourly_future_filter_and_signed_score(spark):
             for lead in (-1, 0, 1, 2)]
     observation = _row(gold.GOLD_SCHEMAS["fact_observation_hourly"], city_id="fr_paris",
                        ingestion_id="observed", hour_utc=issued + timedelta(hours=1),
-                       observed_at_utc=issued + timedelta(minutes=45),
+                       observed_at_utc=issued + timedelta(hours=1, minutes=45),
                        local_date=date(2026, 4, 1), temperature_c=12.0)
     result = gold.build_gold_forecasts(spark, _inputs(spark, rows), _dimensions(spark, [observation]))
     forecasts = result["fact_forecast_hourly"].orderBy("target_hour_utc").collect()

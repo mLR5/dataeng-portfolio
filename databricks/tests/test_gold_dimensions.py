@@ -45,30 +45,49 @@ def _inputs(spark, **rows):
             for name in (*gold.SILVER_DATA_TABLES, gold.PUBLICATIONS, gold.QUARANTINE)}
 
 
-def test_gold_canonical_hour_prefers_nearest_then_earliest_collection(spark):
-    observations = [
-        _row(gold.OBSERVATION_TABLE, ingestion_id="later", temperature_c=20.0,
-             observed_at_utc=NOW.replace(minute=15), collected_at_utc=NOW.replace(minute=20)),
-        _row(gold.OBSERVATION_TABLE, ingestion_id="earlier", temperature_c=10.0,
-             observed_at_utc=NOW.replace(hour=10, minute=45), collected_at_utc=NOW.replace(minute=0)),
-    ]
-    inputs = _inputs(spark, observation_snapshots=observations)
-    rows = gold._gold_observations(inputs).collect()
-    assert len(rows) == 1
-    assert rows[0].ingestion_id == "earlier"
-    assert rows[0].distance_to_hour_min == 15.0
-    assert rows[0].hour_utc == NOW.replace(tzinfo=None)
-    observations.append(_row(gold.OBSERVATION_TABLE, ingestion_id="nearest", temperature_c=15.0,
-                              observed_at_utc=NOW, collected_at_utc=NOW.replace(minute=30)))
-    assert gold._gold_observations(_inputs(spark, observation_snapshots=observations)).first().ingestion_id == "nearest"
+def test_gold_canonical_hour_is_the_slot_containing_the_observation(spark):
+    """Gold 2.2.0: WeatherAPI's current value at 10:45 is the 10:00 slot's value.
 
-
-def test_gold_canonical_hour_changes_local_date_at_midnight(spark):
-    row = _row(gold.OBSERVATION_TABLE, observed_at_utc=NOW.replace(hour=21, minute=45), temperature_c=14.0)
+    Gold 2.1.0 rounded 10:45 to 11:00 and scored every forecast against the
+    previous hour."""
+    row = _row(gold.OBSERVATION_TABLE, temperature_c=10.0,
+               observed_at_utc=NOW.replace(hour=10, minute=45), collected_at_utc=NOW)
     actual = gold._gold_observations(_inputs(spark, observation_snapshots=[row])).first()
-    assert actual.hour_utc == NOW.replace(hour=22, minute=0, tzinfo=None)
-    assert actual.local_date == date(2026, 10, 18)
-    assert actual.local_hour == 0
+    assert actual.hour_utc == NOW.replace(hour=10, tzinfo=None)
+    assert actual.distance_to_hour_min == 45.0
+    assert (actual.local_date, actual.local_hour) == (date(2026, 10, 17), 12)
+
+
+def test_gold_canonical_hour_keeps_the_latest_observation_of_the_slot(spark):
+    observations = [
+        _row(gold.OBSERVATION_TABLE, ingestion_id="on-the-hour", temperature_c=20.0,
+             observed_at_utc=NOW, collected_at_utc=NOW),
+        _row(gold.OBSERVATION_TABLE, ingestion_id="latest", temperature_c=10.0,
+             observed_at_utc=NOW.replace(minute=45), collected_at_utc=NOW.replace(hour=12)),
+        _row(gold.OBSERVATION_TABLE, ingestion_id="next-slot", temperature_c=30.0,
+             observed_at_utc=NOW.replace(hour=12), collected_at_utc=NOW.replace(hour=12)),
+    ]
+    rows = {r.hour_utc: r for r in gold._gold_observations(_inputs(spark, observation_snapshots=observations)).collect()}
+    assert rows[NOW.replace(tzinfo=None)].ingestion_id == "latest"
+    assert rows[NOW.replace(tzinfo=None)].temperature_c == 10.0
+    assert rows[NOW.replace(hour=12, tzinfo=None)].ingestion_id == "next-slot"
+    # Same instant twice: the latest collection wins.
+    observations.append(_row(gold.OBSERVATION_TABLE, ingestion_id="recollected", temperature_c=11.0,
+                              observed_at_utc=NOW.replace(minute=45), collected_at_utc=NOW.replace(hour=13)))
+    rows = gold._gold_observations(_inputs(spark, observation_snapshots=observations)).collect()
+    assert {r.ingestion_id for r in rows if r.hour_utc == NOW.replace(tzinfo=None)} == {"recollected"}
+
+
+def test_gold_canonical_hour_keeps_the_local_date_of_its_slot(spark):
+    """21:45 UTC is 23:45 in Paris: it stays on 17 October (2.1.0 moved it to the 18th)."""
+    rows = [_row(gold.OBSERVATION_TABLE, ingestion_id="evening", observed_at_utc=NOW.replace(hour=21, minute=45),
+                 temperature_c=14.0),
+            _row(gold.OBSERVATION_TABLE, ingestion_id="midnight", observed_at_utc=NOW.replace(hour=22, minute=5),
+                 temperature_c=13.0)]
+    actual = {r.ingestion_id: r for r in gold._gold_observations(_inputs(spark, observation_snapshots=rows)).collect()}
+    assert actual["evening"].hour_utc == NOW.replace(hour=21, tzinfo=None)
+    assert (actual["evening"].local_date, actual["evening"].local_hour) == (date(2026, 10, 17), 23)
+    assert (actual["midnight"].local_date, actual["midnight"].local_hour) == (date(2026, 10, 18), 0)
 
 
 def test_gold_preserves_publication_with_untrusted_collection_date(spark):

@@ -165,14 +165,27 @@ def gold_resolve_city_sk(frame, dim_city, instant, table):
     return _gold_dimension_project(resolved, table)
 
 
+def gold_observation_hour(observed_at):
+    """Hourly slot containing the observation instant (GOLD_VERSION 2.2.0).
+
+    WeatherAPI's current conditions carry the value of the hourly slot that
+    contains ``last_updated``: a 10:45 observation describes the 10:00 slot.
+    """
+    return F.date_trunc("hour", observed_at)
+
+
 def gold_canonical_observations(raw):
-    """One canonical observation per (city, hour_utc), without city_sk resolution."""
-    candidates = (raw.withColumn("hour_utc", F.date_trunc("hour", F.col("observed_at_utc") + F.expr("INTERVAL 30 MINUTES")))
-                  .withColumn("distance_to_hour_min", F.abs(F.unix_micros("observed_at_utc")
+    """One canonical observation per (city, hour_utc), without city_sk resolution.
+
+    The latest observation of the slot wins: it is the provider's last value for
+    that hour. Ties go to the latest collection, then identifiers.
+    """
+    candidates = (raw.withColumn("hour_utc", gold_observation_hour(F.col("observed_at_utc")))
+                  .withColumn("distance_to_hour_min", (F.unix_micros("observed_at_utc")
                       - F.unix_micros("hour_utc")) / F.lit(60_000_000.0)))
     order = Window.partitionBy("city_id", "hour_utc").orderBy(
-        F.col("distance_to_hour_min"), F.col("collected_at_utc"),
-        F.col("observed_at_utc"), F.col("ingestion_id"), F.col("source_sha256"))
+        F.col("observed_at_utc").desc(), F.col("collected_at_utc").desc(),
+        F.col("ingestion_id"), F.col("source_sha256"))
     kept = candidates.withColumn("_rank", F.row_number().over(order)).where("_rank = 1")
     local = F.from_utc_timestamp(F.col("hour_utc"), F.col("source_timezone"))
     kept = kept.withColumn("local_date", F.to_date(local)).withColumn("local_hour", F.hour(local))
