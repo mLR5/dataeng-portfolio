@@ -1,0 +1,64 @@
+######## LOAD
+INFO observation_snapshots: delta version 76, 17500 rows
+INFO forecast_hourly_snapshots: delta version 76, 1259653 rows
+
+######## T0. INSTANTS
+-- observed minute and lag behind collection
+observed_minute | n | lag_min_p50
+45 | 15329 | 15.0
+0 | 2047 | 0.0
+30 | 112 | 30.0
+15 | 12 | 4.7917
+-- slot spacing of the forecast axis (minutes between consecutive targets of a response)
+step | n
+60 | 1241988
+120 | 145
+180 | 20
+
+######## T1. CURRENT VS SLOTS OF THE SAME RESPONSE
+-- by shift of the slot relative to the canonical hour
+shift_h | n | mae | equal_pct
+-2 | 16168 | 1.0717 | 4.3
+-1 | 16898 | 0.1293 | 87.2
+0 | 17496 | 0.8387 | 17.4
+1 | 17496 | 1.4408 | 3.2
+2 | 17498 | 1.9461 | 2.0
+-- same, per city at shifts 0 and +1
+city_id | shift_h | n | mae | equal_pct
+be_brussels | 0 | 7995 | 0.8504 | 20.8
+be_brussels | 1 | 7995 | 1.5281 | 3.3
+fr_paris | 0 | 8021 | 0.8938 | 14.7
+fr_paris | 1 | 8021 | 1.4848 | 2.6
+gb_london | 0 | 1480 | 0.4768 | 13.9
+gb_london | 1 | 1480 | 0.73 | 6.4
+
+######## T2. EARLIER FORECASTS VS LAST VALUE OF THE SLOT
+-- forecasts issued 1-6 h ahead vs last value at slot + k
+shift_h | n | mae
+-2 | 87480 | 1.3404
+-1 | 87485 | 0.7649
+0 | 87485 | 0.2265
+1 | 87485 | 0.798
+2 | 87485 | 1.3754
+-- forecasts issued 24-48 h ahead vs last value at slot + k
+shift_h | n | mae
+-2 | 419750 | 1.5695
+-1 | 419750 | 1.0913
+0 | 419750 | 0.7756
+1 | 419750 | 1.0752
+2 | 419750 | 1.5476
+
+######## T3. LAST VALUE OF THE SLOT VS OBSERVATION
+-- last value at slot H vs canonical observation at H + k
+shift_h | n | mae
+-2 | 17327 | 1.9525
+-1 | 17327 | 1.4438
+0 | 17326 | 0.9788
+1 | 17323 | 0.69
+2 | 17320 | 1.1225
+-- margin between the last response and its slot (minutes)
+p50 | p90
+59.9997 | 59.9999
+with:
+  name: gold-eda
+  path: /home/runner/work/_temp/gold-eda.json

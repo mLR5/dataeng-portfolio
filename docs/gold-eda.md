@@ -5,17 +5,37 @@ données permettent de montrer, leurs limites, et en déduit quatre tableaux de 
 
 - **Source** : dernier build Gold achevé, versions Delta épinglées par son
   manifeste. Au 18 décembre 2026, c'est le build 4 de la racine 2.0.0
-  (`gold/weatherapi_v2`, incrémental de 02:04 UTC). La racine 2.1.0
-  (`gold/weatherapi_v2_1`) sera créée au premier run du job après le merge de la
-  PR #20. Les faits météo sont identiques entre 2.0.0 et 2.1.0 ; seules les
-  versions de `dim_city` diffèrent. L'analyse joint donc les villes par `city_id`,
-  jamais par `city_sk`.
+  (`gold/weatherapi_v2`, incrémental de 02:04 UTC). Depuis le 19 décembre, le job
+  écrit la racine 2.1.0 (`gold/weatherapi_v2_1`) et le script la lit en priorité.
+  Les faits météo sont identiques entre 2.0.0 et 2.1.0 ; seules les versions de
+  `dim_city` diffèrent (voir « Vérification de Gold 2.1.0 » ci-dessous).
 - **Outil** : [gold_eda.py](../.github/profile/gold_eda.py), lancé par le workflow en
   lecture seule [eda-gold.yml](../.github/workflows/eda-gold.yml) (delta-rs 1.7.0
   et DuckDB). Il n'imprime que des agrégats : ni chemin, ni clé, ni identifiant de
   collecte ou de blob.
 - **Résultats bruts** : [eda/gold-eda-2026-12-18.txt](eda/gold-eda-2026-12-18.txt).
   Les références entre crochets, comme [E4], renvoient aux requêtes de ce fichier.
+
+## Vérification de Gold 2.1.0
+
+Contrôle en lecture seule du 20 décembre 2026, par
+[gold_verify_v2_1.py](../.github/profile/gold_verify_v2_1.py) (même workflow) :
+**PASS, aucun contrôle en échec**. Détail :
+[eda/gold-verify-2.1.0-2026-12-20.txt](eda/gold-verify-2.1.0-2026-12-20.txt).
+
+- **Builds** : deux builds complets, le 19/12 à 02:05 UTC (premier build de la
+  racine) et le 20/12 à 02:07 UTC (reconstruction hebdomadaire du dimanche). Le
+  chemin incrémental de la 2.1.0 n'a donc pas encore tourné en production ; son
+  premier passage est prévu lundi 21/12 à 02:00 UTC.
+- **`dim_city`** : 3 lignes (contre 752, 467 et 479 versions en 2.0.0), coordonnées
+  de référence, validité depuis 1970, `city_sk` conforme à la formule du contrat.
+- **Faits** : chaque ligne porte la clé de sa ville, 3 clés distinctes au total ;
+  clés uniques, aucune clé étrangère orpheline.
+- **Non-régression** : sur les collectes communes, toutes les tables de faits et
+  `dim_collection` sont identiques à la racine 2.0.0 gelée, `city_sk` mis à part
+  (par exemple 1 029 335 prévisions horaires et 1 008 618 erreurs horaires).
+  `dim_condition` est inchangée, `dim_date` est un sur-ensemble.
+- **Fraîcheur** : dernière observation le 20/12 à 02:00 UTC, 24 collectes par jour.
 
 ## 1. Ce que contient le Gold
 
@@ -28,7 +48,7 @@ données permettent de montrer, leurs limites, et en déduit quatre tableaux de 
 | `fact_forecast_hourly_error` | 1 012 747 | 98,9 % des prévisions dont la cible est passée [E3] |
 | `fact_forecast_daily` | 52 071 | délais -1 à 2 jours |
 | `fact_forecast_daily_error` | 47 892 | 92,6 % des prévisions éligibles [F5] |
-| `dim_city` | 1 698 versions en 2.0.0 | 3 villes ; 3 lignes attendues en 2.1.0 |
+| `dim_city` | 1 698 versions en 2.0.0 | 3 villes ; 3 lignes en 2.1.0 (vérifié) |
 
 Les 1 698 versions de `dim_city` sont le défaut corrigé par la 2.1.0 (alternance
 des coordonnées renvoyées par le fournisseur). **Un tableau de bord doit lire la
@@ -113,25 +133,44 @@ Profils mensuels [D2], cycle diurne [D3], journées remarquables [H9] :
   Chaque heure cible reçoit 58 émissions en moyenne [E2] : les vues « dernière
   prévision » sont indispensables.
 
-### Les observations ont une heure de retard
+### Les observations sont rattachées à l'heure suivante
 
 La prévision pour l'heure H est plus proche de l'observation rattachée à H+1 que
 de celle rattachée à H. À 0–6 h, la MAE passe de 1,02 °C à **0,77 °C** avec ce
 décalage d'une heure ; elle remonte à 1,16 °C avec deux heures [H5]. Le meilleur
 décalage est +1 h pour les trois villes, **en hiver comme en été** [H13] : ce n'est
-donc pas une erreur de fuseau ou de changement d'heure, qui varierait avec la
-saison. Les conditions « courantes » du fournisseur décrivent un état antérieur
-d'environ une heure.
+donc pas une erreur de fuseau ou de changement d'heure.
 
-Ce décalage produit le biais diurne observé : prévision trop chaude en matinée
-(+0,9 °C vers 11 h) et trop froide en soirée (-1,1 °C vers 21 h). L'effet est
-maximal en été, quand la température varie le plus vite [E7, H6].
+**Cause : la règle d'heure canonique du Gold, pas le fournisseur.** Une sonde
+sur le Silver v2 ([silver_timing_probe.py](../.github/profile/silver_timing_probe.py),
+résultats dans [eda/silver-timing-2026-12-20.txt](eda/silver-timing-2026-12-20.txt))
+l'établit :
 
-Conséquence : `fact_forecast_hourly_error` surestime l'erreur à courte échéance.
-Avec l'alignement, la MAE à 0–6 h baisse d'un quart toutes villes confondues
-(1,02 → 0,77 °C), de 13 à 28 % à Paris et Bruxelles selon la saison, et de moitié
-à Londres (0,50 → 0,25 °C) [H13]. Ce point doit être tranché
-avant d'afficher un indicateur de précision (voir § 6).
+- 88 % des observations (15 329 sur 17 500) portent un instant à hh:45, 15 minutes
+  avant la collecte [T0].
+- La valeur « courante » d'une réponse est égale à la valeur du créneau horaire
+  qui **contient** cet instant (créneau `hh:00`) dans 87,2 % des cas, avec une MAE
+  de 0,13 °C ; elle n'égale le créneau suivant que dans 17,4 % des cas [T1].
+- Les prévisions sont cohérentes entre elles sans décalage : la prévision à 1–6 h
+  d'un créneau diffère de sa dernière valeur de 0,23 °C seulement [T2].
+- Or le Gold arrondit l'instant à l'heure la plus proche
+  (`date_trunc('hour', observed_at_utc + 30 min)`, `gold_dimensions.py` et
+  [gold-contract.md](gold-contract.md)) : une observation de 10:45 est rattachée
+  à 11:00 alors qu'elle décrit le créneau 10:00. La dernière valeur du créneau H
+  correspond donc mieux à l'observation canonique H+1 (MAE 0,69 °C) qu'à H
+  (0,98 °C) [T3].
+
+`fact_forecast_hourly_error` compare ainsi la prévision de H à l'état de H-1. Ce
+décalage produit le biais diurne observé : prévision trop chaude en matinée
+(+0,9 °C vers 11 h) et trop froide en soirée (-1,1 °C vers 21 h), maximal en été
+quand la température varie le plus vite [E7, H6]. Il décale aussi le profil
+horaire des observations et, d'une heure, les bornes des journées observées.
+
+Conséquence : l'erreur à courte échéance est surestimée. Avec l'alignement, la MAE
+à 0–6 h baisse d'un quart toutes villes confondues (1,02 → 0,77 °C), de 13 à 28 %
+à Paris et Bruxelles selon la saison, et de moitié à Londres (0,50 → 0,25 °C)
+[H13]. La correction relève du contrat Gold (§ 7) et doit précéder tout indicateur
+de précision.
 
 ### Pluie
 
@@ -139,7 +178,7 @@ avant d'afficher un indicateur de précision (voir § 6).
   il pleut à l'heure cible dans 78 % des cas ; à 20–39 %, dans 40 % des cas.
   À 0 %, il pleut encore 11 % du temps [E10]. Le constat est le même pour les trois
   villes [H12]. La vérité utilisée (`precipitation_mm > 0` de l'observation)
-  porte elle aussi le retard d'une heure.
+  porte elle aussi le décalage d'une heure de l'heure canonique.
 - Score de Brier : 0,11 à 0–6 h et 0,16 à 48–72 h, soit un gain de 41 % puis de
   20 % sur la climatologie [E11].
 - Le drapeau quotidien `will_it_rain` est fiable dans un sens : 99 % des jours
@@ -178,7 +217,8 @@ Quatre pages, chacune déduite d'un usage que les données permettent réellemen
 
 - **Tuiles par ville** : température et ressenti, condition (libellé et icône par
   catégorie), humidité, vent et rafales, UV. Afficher l'heure de l'observation et
-  son âge : l'observation a déjà environ une heure de retard sur l'heure affichée.
+  son âge : l'instant réel (`observed_at_utc`, en général hh:45), et non l'heure
+  canonique, qui l'avance aujourd'hui de 15 minutes.
 - **72 prochaines heures** : courbe de température et barres de probabilité de pluie
   par ville, depuis la dernière émission.
 - **3 jours** : min/max, probabilité de pluie, lever et coucher du soleil
@@ -209,8 +249,8 @@ Quatre pages, chacune déduite d'un usage que les données permettent réellemen
 - Source : nouvel agrégat `agg_forecast_skill` (ville × date locale cible ×
   tranche d'échéance : n, somme des erreurs, des erreurs absolues et des carrés).
   Il garde la page rapide sans parcourir le million de lignes du fait horaire.
-- Prérequis : décider du traitement du retard d'une heure et marquer l'incident
-  du 17 août (§ 7).
+- Prérequis : corriger l'heure canonique des observations (Gold 2.2.0) et marquer
+  l'incident du 17 août (§ 7).
 
 ### D. Santé du pipeline et qualité des données
 
@@ -224,20 +264,24 @@ Quatre pages, chacune déduite d'un usage que les données permettent réellemen
 
 ## 7. Décisions ouvertes et suite
 
-1. **Retard d'une heure des observations** : vérifier sur un Bronze brut que le
-   Silver associe bien `current.last_updated_epoch` et `forecast.hour.time_epoch`.
-   Si c'est le cas, c'est une caractéristique du fournisseur. Il faudra alors
-   choisir entre afficher l'erreur brute avec une note, ou ajouter une erreur
-   alignée à +1 h dans un fait versionné.
-2. **Marquage des anomalies** : liste de contrôle revue (comme le registre des
+1. **Heure canonique des observations (Gold 2.2.0)** : rattacher chaque
+   observation au créneau qui la contient (`date_trunc('hour', observed_at_utc)`)
+   au lieu de l'heure la plus proche, avec une règle de départage quand plusieurs
+   observations tombent dans le même créneau (la plus récente). C'est un
+   changement de contrat : nouvelle `GOLD_VERSION`, nouvelle racine, tests et
+   `gold_root` de l'infra mis à jour, puis vérification contre la 2.1.0 (seules
+   les tables d'observation et d'erreur doivent changer).
+2. **Premier build incrémental 2.1.0** (lundi 21/12, 02:00 UTC) : relancer la
+   vérification pour couvrir le chemin MERGE.
+3. **Marquage des anomalies** : liste de contrôle revue (comme le registre des
    villes) ou règle automatique (écart ≥ 12 °C à la normale glissante sur plusieurs
    heures consécutives) ; jamais de suppression des faits.
-3. **Outil** : Databricks AI/BI (lecture directe d'Unity Catalog, sans export) ou
+4. **Outil** : Databricks AI/BI (lecture directe d'Unity Catalog, sans export) ou
    Power BI. Les pages ci-dessus sont indépendantes de ce choix.
-4. **Couche de lecture** : reprendre `agg_city_daily` et les trois vues de
-   `codex/gold-dashboard-data` (écrites pour Gold 1.0.0) sur la racine 2.1.0 et le
+5. **Couche de lecture** : reprendre `agg_city_daily` et les trois vues de
+   `codex/gold-dashboard-data` (écrites pour Gold 1.0.0) sur la racine 2.2.0 et le
    chargement incrémental, puis ajouter `agg_forecast_skill`.
-5. Catégoriser le code 1036 (`fog`).
+6. Catégoriser le code 1036 (`fog`).
 
 ## Relancer l'analyse
 
