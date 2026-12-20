@@ -97,3 +97,35 @@ show("last value at slot H vs canonical observation at H + k", " union all ".joi
     for k in SHIFTS) + " order by 1")
 show("margin between the last response and its slot (minutes)", """
     select median(epoch(margin) / 60) as p50, quantile_cont(epoch(margin) / 60, 0.9) as p90 from final""")
+
+# Gold 2.2.0 candidate rule: the slot containing the observation, latest observation first.
+print("\n######## T4. SLOT CONTAINING THE OBSERVATION (GOLD 2.2.0 CANDIDATE)")
+show("current vs slot floor(observed) + k of the same response, by observed minute", " union all ".join(
+    f"""select case when minute(o.observed_at_utc) = 45 then '45' when minute(o.observed_at_utc) = 0 then '00'
+                    else 'other' end as observed_minute, {k} as shift_h, count(*) as n,
+               avg(abs(f.temperature_c - o.temperature_c)) as mae,
+               round(100.0 * avg((abs(f.temperature_c - o.temperature_c) < 0.05)::int), 1) as equal_pct
+        from obs o join fc f on f.ingestion_id = o.ingestion_id and f.city_id = o.city_id
+         and f.target_at_utc = date_trunc('hour', o.observed_at_utc) + interval ({k}) hour group by 1"""
+    for k in (-1, 0, 1)) + " order by 1, 2")
+show("observations per slot under each rule", """
+    select 'nearest hour (2.1.0)' as rule, n_obs, count(*) as slots
+    from (select city_id, canonical, count(*) as n_obs from obs group by 1, 2) group by 1, 2
+    union all
+    select 'containing slot (2.2.0)', n_obs, count(*)
+    from (select city_id, date_trunc('hour', observed_at_utc) as s, count(*) as n_obs from obs group by 1, 2) group by 1, 2
+    order by 1, 2""")
+con.execute("""create table truth_old as select city_id, canonical as hour_utc,
+    arg_min(temperature_c, abs(date_diff('second', canonical, observed_at_utc))) as t from obs group by 1, 2""")
+con.execute("""create table truth_new as select city_id, date_trunc('hour', observed_at_utc) as hour_utc,
+    arg_max(temperature_c, observed_at_utc) as t from obs group by 1, 2""")
+con.execute("""create table truth_new_first as select city_id, date_trunc('hour', observed_at_utc) as hour_utc,
+    arg_min(temperature_c, observed_at_utc) as t from obs group by 1, 2""")
+for lo, hi in ((0, 6), (24, 48)):
+    show(f"forecast MAE at {lo}-{hi} h lead by truth rule and shift", " union all ".join(
+        f"""select '{rule}' as rule, {k} as shift_h, count(*) as n, avg(abs(f.temperature_c - x.t)) as mae,
+                   avg(f.temperature_c - x.t) as bias
+            from fc f join {table} x on x.city_id = f.city_id and x.hour_utc = f.target_at_utc + interval ({k}) hour
+            where f.lead_time_hours > {lo} and f.lead_time_hours <= {hi}"""
+        for rule, table in (("nearest", "truth_old"), ("slot_latest", "truth_new"), ("slot_earliest", "truth_new_first"))
+        for k in (0, 1)) + " order by 1, 2")
