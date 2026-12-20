@@ -7,7 +7,7 @@ name: Gold verification and exploratory analysis (read-only)
 on:
   push:
     branches: [claude/serene-brahmagupta-ti0kc2, validation/gold-eda]
-    paths: ['.github/workflows/eda-gold.yml', '.github/profile/gold_eda.py', '.github/profile/gold_verify_v2_1.py']
+    paths: ['.github/workflows/eda-gold.yml', '.github/profile/gold_eda.py', '.github/profile/gold_verify_v2_1.py', '.github/profile/silver_timing_probe.py']
   workflow_dispatch:
 
 permissions:
@@ -44,6 +44,9 @@ jobs:
         env:
           EDA_OUTPUT: ${{ runner.temp }}/gold-eda.json
         run: python -I .github/profile/gold_eda.py
+      - name: Probe the WeatherAPI time axis in Silver
+        if: always()
+        run: python -I .github/profile/silver_timing_probe.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

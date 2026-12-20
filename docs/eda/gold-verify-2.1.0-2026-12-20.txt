@@ -1,0 +1,110 @@
+######## A. BUILDS
+-- 2.1.0 builds
+build_sequence | gold_version | completed_at_utc | load_mode | observations
+1 | 2.1.0 | 2026-12-19 02:05:40.603480+00:00 | full | 17255
+2 | 2.1.0 | 2026-12-20 02:07:37.426468+00:00 | full | 17327
+PASS every 2.1.0 build declares GOLD_VERSION 2.1.0
+PASS first 2.1.0 build is a full load
+PASS build sequence is contiguous
+PASS latest 2.1.0 build is under 26 h old: 16.9 h
+INFO frozen 2.0.0 root: build 4 completed 2026-12-18 02:04:52.497625+00:00
+
+######## LOAD
+PASS manifest row counts match the pinned tables
+INFO new loaded: dim_city=3, dim_date=338, dim_condition=76, dim_collection=8046, fact_collection_city=24138, fact_observation_hourly=17327, fact_forecast_hourly=1037903, fact_forecast_hourly_error=1021315, fact_forecast_daily=52503, fact_forecast_daily_error=48324
+INFO old loaded: dim_city=1698, dim_date=336, dim_condition=76, dim_collection=7998, fact_collection_city=23994, fact_observation_hourly=17183, fact_forecast_hourly=1029335, fact_forecast_hourly_error=1012747, fact_forecast_daily=52071, fact_forecast_daily_error=47892
+
+######## B. DIM_CITY
+-- dim_city
+city_id | city_name | country_name | timezone | latitude | longitude | is_active | valid_from_utc | valid_to_utc | is_current | first_collected_at_utc
+be_brussels | Bruxelles | Belgium | Europe/Brussels | 50.8503 | 4.3517 | True | 1970-01-01 00:00:00+00:00 |  | True | 2026-01-19 15:40:35.213168+00:00
+fr_paris | Paris | France | Europe/Paris | 48.8566 | 2.3522 | True | 1970-01-01 00:00:00+00:00 |  | True | 2026-01-19 15:40:35.213168+00:00
+gb_london | Londres | United Kingdom | Europe/London | 51.5074 | -0.1278 | True | 1970-01-01 00:00:00+00:00 |  | True | 2026-10-19 11:13:33.861715+00:00
+PASS dim_city has one row per registry city: 3 rows
+PASS be_brussels reference coordinates: 50.8503, 4.3517
+PASS be_brussels single current version from 1970
+PASS be_brussels city_sk follows its formula
+PASS fr_paris reference coordinates: 48.8566, 2.3522
+PASS fr_paris single current version from 1970
+PASS fr_paris city_sk follows its formula
+PASS gb_london reference coordinates: 51.5074, -0.1278
+PASS gb_london single current version from 1970
+PASS gb_london city_sk follows its formula
+
+######## C. CITY_SK IN FACTS
+PASS fact_collection_city city_sk of its city: 0 differ, 0 null, 0 unknown instants
+PASS fact_observation_hourly city_sk of its city: 0 rows differ
+PASS fact_forecast_hourly city_sk of its city: 0 rows differ
+PASS fact_forecast_hourly_error city_sk of its city: 0 rows differ
+PASS fact_forecast_daily city_sk of its city: 0 rows differ
+PASS fact_forecast_daily_error city_sk of its city: 0 rows differ
+PASS facts use exactly the 3 dim_city keys
+
+######## D. KEYS AND RELATIONS
+PASS dim_city key unique and not null: 0 duplicated, 0 null
+PASS dim_date key unique and not null: 0 duplicated, 0 null
+PASS dim_condition key unique and not null: 0 duplicated, 0 null
+PASS dim_collection key unique and not null: 0 duplicated, 0 null
+PASS fact_collection_city key unique and not null: 0 duplicated, 0 null
+PASS fact_observation_hourly key unique and not null: 0 duplicated, 0 null
+PASS fact_forecast_hourly key unique and not null: 0 duplicated, 0 null
+PASS fact_forecast_hourly_error key unique and not null: 0 duplicated, 0 null
+PASS fact_forecast_daily key unique and not null: 0 duplicated, 0 null
+PASS fact_forecast_daily_error key unique and not null: 0 duplicated, 0 null
+PASS fact_collection_city.ingestion_id -> dim_collection: 0 orphans
+PASS fact_observation_hourly.local_date -> dim_date: 0 orphans
+PASS fact_forecast_hourly.target_local_date -> dim_date: 0 orphans
+PASS fact_forecast_daily.target_local_date -> dim_date: 0 orphans
+PASS dim_collection.collected_date -> dim_date: 0 orphans
+PASS fact_observation_hourly.ingestion_id -> dim_collection: 0 orphans
+PASS fact_forecast_hourly.ingestion_id -> dim_collection: 0 orphans
+PASS fact_observation_hourly condition -> dim_condition: 0 orphans
+PASS fact_forecast_hourly condition -> dim_condition: 0 orphans
+PASS fact_forecast_daily condition -> dim_condition: 0 orphans
+PASS hourly errors have their canonical observation: 0 orphans
+
+######## E. SAME CONTENT AS 2.0.0 ON COMMON INGESTIONS (city_sk excluded)
+PASS every 2.0.0 collection is in 2.1.0
+-- collections consumed only by 2.1.0, per UTC day
+collected_date | collections | first | last
+2026-12-18 | 21 | 2026-12-18 03:00:00.068121+00:00 | 2026-12-18 23:00:00.015398+00:00
+2026-12-19 | 24 | 2026-12-19 00:00:00.032737+00:00 | 2026-12-19 23:00:00.039680+00:00
+2026-12-20 | 3 | 2026-12-20 00:00:00.036641+00:00 | 2026-12-20 02:00:00.038325+00:00
+INFO comparison cutoff for windowed facts: 2026-12-17 03:00:00.068121+00:00
+PASS dim_collection identical: 7998 rows compared, 0 only in 2.0.0, 0 only in 2.1.0
+PASS fact_collection_city identical: 23994 rows compared, 0 only in 2.0.0, 0 only in 2.1.0
+PASS fact_forecast_hourly identical: 1029335 rows compared, 0 only in 2.0.0, 0 only in 2.1.0
+PASS fact_forecast_daily identical: 52071 rows compared, 0 only in 2.0.0, 0 only in 2.1.0
+PASS fact_observation_hourly identical: 17114 rows compared, 0 only in 2.0.0, 0 only in 2.1.0
+INFO fact_observation_hourly after cutoff: 69 rows in 2.0.0, 213 in 2.1.0
+PASS fact_forecast_hourly_error identical: 1008618 rows compared, 0 only in 2.0.0, 0 only in 2.1.0
+INFO fact_forecast_hourly_error after cutoff: 4129 rows in 2.0.0, 12697 in 2.1.0
+PASS fact_forecast_daily_error identical: 47676 rows compared, 0 only in 2.0.0, 0 only in 2.1.0
+INFO fact_forecast_daily_error after cutoff: 216 rows in 2.0.0, 648 in 2.1.0
+PASS dim_condition unchanged on 2.0.0 codes
+PASS dim_date keeps every 2.0.0 date: 0 missing
+-- dim_city versions per city: 2.0.0 vs 2.1.0
+city_id | v2_0_0 | v2_1_0
+be_brussels | 752 | 1
+fr_paris | 467 | 1
+gb_london | 479 | 1
+
+######## F. FRESHNESS
+-- latest data per city
+city_name | last_observed_hour | last_forecast_target
+Bruxelles | 2026-12-20 02:00:00+00:00 | 2026-12-22 22:00:00+00:00
+Londres | 2026-12-20 02:00:00+00:00 | 2026-12-22 23:00:00+00:00
+Paris | 2026-12-20 02:00:00+00:00 | 2026-12-22 22:00:00+00:00
+-- collections per UTC day, last 4 days
+collected_date | collections
+2026-12-17 | 24
+2026-12-18 | 24
+2026-12-19 | 24
+2026-12-20 | 3
+-- provider coordinates per city in the location ledger (kept out of dim_city)
+city_id | collections | distinct_points
+be_brussels | 7997 | 9
+fr_paris | 8024 | 6
+gb_london | 1480 | 20
+
+RESULT PASS: 0 failed checks
