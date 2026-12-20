@@ -129,3 +129,21 @@ for lo, hi in ((0, 6), (24, 48)):
             where f.lead_time_hours > {lo} and f.lead_time_hours <= {hi}"""
         for rule, table in (("nearest", "truth_old"), ("slot_latest", "truth_new"), ("slot_earliest", "truth_new_first"))
         for k in (0, 1)) + " order by 1, 2")
+
+print("\n######## T5. HOURLY AND DAILY COVERAGE UNDER EACH RULE")
+con.execute("""create table cov as
+    select 'nearest' as rule, city_id, hour_utc from truth_old
+    union all select 'slot', city_id, hour_utc from truth_new""")
+show("observed hours and minute-00 observations per month", """
+    with m as (select strftime(observed_at_utc, '%Y-%m') as month, count(*) as obs,
+                      sum((minute(observed_at_utc) = 0)::int) as minute_00 from obs group by 1),
+         c as (select strftime(hour_utc, '%Y-%m') as month,
+                      count(*) filter (where rule = 'nearest') as hours_nearest,
+                      count(*) filter (where rule = 'slot') as hours_slot from cov group by 1)
+    select month, obs, minute_00, hours_nearest, hours_slot from m join c using (month) order by 1""")
+show("complete local days (Europe/Paris and Europe/London) per city and rule", """
+    with d as (select rule, city_id,
+                      (timezone(case when city_id = 'gb_london' then 'Europe/London' else 'Europe/Paris' end, hour_utc))::date as local_date,
+                      count(*) as hours from cov group by 1, 2, 3)
+    select rule, city_id, count(*) as days, sum((hours >= 23)::int) as days_23h_or_more,
+           sum((hours = 24)::int) as days_24h from d group by 1, 2 order by 2, 1""")
