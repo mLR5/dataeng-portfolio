@@ -1,0 +1,37 @@
+/// Server hostname du SQL warehouse, sans https://
+expression 'Hôte' = "A_RENSEIGNER.azuredatabricks.net" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: a9bc8567-02f3-52c1-ab6e-ee54c4db1799
+
+	annotation PBI_ResultType = Text
+
+/// HTTP path du SQL warehouse
+expression 'Chemin HTTP' = "/sql/1.0/warehouses/A_RENSEIGNER" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: a7e6526d-dfbb-58cb-8a41-bc5873d9cd0c
+
+	annotation PBI_ResultType = Text
+
+/// Catalogue Unity Catalog du projet
+expression Catalogue = "A_RENSEIGNER" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 6d875c18-7479-50bb-b4ff-c446008dcce1
+
+	annotation PBI_ResultType = Text
+
+/// Schéma des tables Gold
+expression 'Schéma' = "gold" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 613627fe-2fc9-56ad-b60d-0f763fafdab3
+
+	annotation PBI_ResultType = Text
+
+/// Liste des tables et vues Gold ; chaque table du modèle en choisit une.
+expression Gold =
+		let
+			Source = Databricks.Catalogs(#"Hôte", #"Chemin HTTP", [Catalog = Catalogue, Database = null, EnableAutomaticProxyDiscovery = null]),
+			Base = Source{[Name = Catalogue]}[Data],
+			Tables = Base{[Name = #"Schéma"]}[Data]
+		in
+			Tables
+	lineageTag: 38b01d47-3745-5d85-b7e5-e53e2288144c
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table

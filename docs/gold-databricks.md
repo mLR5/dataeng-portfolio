@@ -53,6 +53,11 @@ table EXTERNAL est supprimée, jamais ses fichiers, puis la table est recréée 
 le nouveau chemin. Une table MANAGED du même nom est refusée. Le premier run
 après déploiement construit `weatherapi_v2_2` en complet, puis déplace les dix noms.
 
+`gold_build` publie ensuite la couche de lecture des tableaux de bord, trois
+agrégats et trois vues : voir [gold-dashboard.md](gold-dashboard.md). La variable
+GitHub `DATABRICKS_READER_PRINCIPALS` (liste JSON d'utilisateurs ou de groupes, vide
+par défaut) accorde la lecture seule du catalogue, nécessaire à Power BI.
+
 ## Tables et publication
 
 Les tables Delta externes sont stockées sous `<gold_root>/<table>` :
@@ -159,10 +164,14 @@ disponible sur le jour local complet de 23, 24 ou 25 heures ; les températures
 issues d'observations horaires décrivent cet échantillonnage, pas des extrema
 physiques mesurés en continu.
 
-`gold_quality` produit deux indicateurs, retournés dans le rapport d'exécution
+`gold_quality` produit trois indicateurs, retournés dans le rapport d'exécution
 et enregistrés dans `quality_json` du manifeste :
 
-- `observation_coverage` donne, pour chaque ville ayant des observations, la
+- `collection_coverage` est **le seul indicateur bloquant** : par ville, le nombre
+  de collectes horaires avec une observation valide sur les **30 derniers jours**
+  (720 heures, ou depuis la première collecte valide). La fenêtre se termine à la
+  dernière collecte du Gold : une ville qui ne répond plus perd de la couverture.
+- `observation_coverage` (informatif) donne, pour chaque ville ayant des observations, la
   première et la dernière heure canonique, le nombre d'heures attendues entre
   ces bornes incluses, le nombre d'heures observées et le taux de couverture.
   Le dénominateur porte sur **tout l'historique disponible de la ville**, et non
@@ -172,7 +181,7 @@ et enregistrés dans `quality_json` du manifeste :
   est une alerte et ne bloque pas, à lui seul, la publication.
 
 Le widget `minimum_coverage_pct` de `gold_build` vaut **98** par défaut pour le
-job. Une ville sous ce seuil fait échouer le contrôle avant l'écriture du nouveau
+job. Il s'applique à `collection_coverage`. Une ville sous ce seuil fait échouer le contrôle avant l'écriture du nouveau
 manifeste. Les écritures physiques des tables restent soumises à la distinction
 entre lecture directe et lecture cohérente par manifeste décrite plus haut.
 L'API `run_gold` utilise un défaut de **0**, adapté aux tests et aux appels de
@@ -191,6 +200,14 @@ ou un déploiement Terraform réussi ne remplace pas cette validation d'exécuti
 Le contrôle `freshness` conserve son rôle sur le flux Silver récent ; il ne
 mesure pas la complétude d'un rattrapage historique. Les échecs d'une tâche ou
 les journaux du build Gold sont à consulter dans le même job Databricks.
+
+Le seuil porte sur les collectes et non sur les créneaux horaires. Depuis la 2.2.0,
+deux collectes consécutives peuvent décrire le même créneau (hh:00 puis hh:45) : le
+créneau suivant reste vide alors qu'aucune collecte ne manque. Sur les 200 derniers
+contrôles quotidiens, Bruxelles aurait été sous 98 % de créneaux 120 fois, la
+dernière le 20 décembre 2026
+([eda/silver-timing-2026-12-22.txt](eda/silver-timing-2026-12-22.txt), T6). Bloquer
+le chargement pour cela n'aurait rien appris sur la collecte.
 
 Un seuil de couverture positif refuse également un build sans aucune observation.
 Il exige une couverture mesurable pour Paris et Bruxelles, conformément au

@@ -1,0 +1,103 @@
+/// Probabilité de pluie annoncée, comparée à la pluie observée.
+table 'Calibration de la pluie'
+	lineageTag: 6e1baaed-afe1-5a87-97fa-47a5ba4c5611
+
+	/// Part des heures où il a plu.
+	measure 'Pluie observée (fréquence)' = DIVIDE ( SUM ( 'Calibration de la pluie'[N pluie] ), SUM ( 'Calibration de la pluie'[N] ) )
+		formatString: 0 %
+		lineageTag: 9c429b1f-a403-5516-86c1-057ad132c595
+
+	/// Une prévision bien calibrée superpose les deux courbes.
+	measure 'Pluie annoncée (moyenne)' = DIVIDE ( SUM ( 'Calibration de la pluie'[Somme probabilités] ), SUM ( 'Calibration de la pluie'[N] ) )
+		formatString: 0 %
+		lineageTag: b040dda9-f755-5cab-9f29-5283ff15bdcb
+
+	/// 0 = parfait ; plus bas est meilleur.
+	measure 'Score de Brier' = DIVIDE ( SUM ( 'Calibration de la pluie'[Somme Brier] ), SUM ( 'Calibration de la pluie'[N] ) )
+		formatString: 0.000
+		lineageTag: 76a40533-ceae-595e-9940-ffb2370e6bca
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 98b5d122-2c09-5e89-9a64-22fa8598a5c7
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Date visée'
+		dataType: dateTime
+		isHidden
+		formatString: Short Date
+		lineageTag: a8008a8d-5261-5884-89d9-13a42eea7fbb
+		summarizeBy: none
+		sourceColumn: target_local_date
+
+		annotation SummarizationSetBy = User
+
+	column Borne
+		dataType: int64
+		isHidden
+		lineageTag: 9752f77c-0b84-5741-8bf3-0235f2d17416
+		summarizeBy: none
+		sourceColumn: lead_bucket_h
+
+		annotation SummarizationSetBy = User
+
+	column 'Probabilité annoncée (dizaine)'
+		dataType: int64
+		formatString: 0" %"
+		lineageTag: f9f24a6e-decd-524e-899f-5f5ca6d9d848
+		summarizeBy: none
+		sourceColumn: probability_bin_pct
+
+		annotation SummarizationSetBy = User
+
+	column N
+		dataType: int64
+		isHidden
+		lineageTag: 76255cbd-7012-5880-8234-c116888e7ac8
+		summarizeBy: none
+		sourceColumn: n
+
+		annotation SummarizationSetBy = User
+
+	column 'N pluie'
+		dataType: int64
+		isHidden
+		lineageTag: 9acab5e8-9b54-5158-8006-b4ab3d081e6a
+		summarizeBy: none
+		sourceColumn: n_rain
+
+		annotation SummarizationSetBy = User
+
+	column 'Somme probabilités'
+		dataType: double
+		isHidden
+		lineageTag: eed2118a-afcc-5191-b606-145dbb588720
+		summarizeBy: none
+		sourceColumn: sum_probability
+
+		annotation SummarizationSetBy = User
+
+	column 'Somme Brier'
+		dataType: double
+		isHidden
+		lineageTag: ab36a9ed-7314-5601-86f0-1e0c7a5439e8
+		summarizeBy: none
+		sourceColumn: sum_brier
+
+		annotation SummarizationSetBy = User
+
+	partition 'Calibration de la pluie' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "agg_rain_skill"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "target_local_date", "lead_bucket_h", "probability_bin_pct", "n", "n_rain", "sum_probability", "sum_brier"}),
+					Types = Table.TransformColumnTypes(Colonnes, {{"target_local_date", type date}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

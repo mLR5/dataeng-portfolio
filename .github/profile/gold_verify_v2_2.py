@@ -1,12 +1,13 @@
-"""Read-only verification of the first Gold 2.1.0 builds (gold/weatherapi_v2_1).
+"""Read-only verification of the Gold 2.2.0 builds (gold/weatherapi_v2_2).
 
-Checks the builds and their manifest, dim_city (one version per city from the
-reviewed registry), the city_sk carried by every fact, keys and relations, and
-compares the result with the frozen 2.0.0 root (gold/weatherapi_v2, no longer fed
-since the 2.1.0 deployment) on the ingestions both consumed: apart from city_sk,
-the two must be identical. Prints PASS/FAIL/WARN/INFO lines with counts, instants
-and city identifiers only: no key, path, blob or ingestion identifier.
-Exits 1 if any check FAILs.
+Checks the builds and their manifest, dim_city, city_sk, keys and relations, then
+compares with the frozen 2.1.0 root (gold/weatherapi_v2_1) on the ingestions both
+consumed. Collections and forecasts must be identical; the observation and error
+facts change by contract, so their own rules are checked instead: hourly slot,
+incident flags, errors recomputed from the observation. Finally the dashboard
+aggregates are recomputed from the facts. Prints PASS/FAIL/WARN/INFO lines with
+counts, instants and city identifiers only: no key, path, blob or ingestion
+identifier. Exits 1 if any check FAILs.
 """
 import hashlib
 import json
@@ -24,10 +25,10 @@ DATALAKE = f"abfss://datalake@{ACCOUNT}.dfs.core.windows.net"
 OPTIONS = {"account_name": ACCOUNT, "account_key": KEY} if ACCOUNT else {}
 # Local overrides only for testing the script on synthetic tables.
 ROOTS = {
-    "new": os.environ.get("GOLD_V21_ROOT") or f"{DATALAKE}/gold/weatherapi_v2_1",
-    "old": os.environ.get("GOLD_V20_ROOT") or f"{DATALAKE}/gold/weatherapi_v2",
+    "new": os.environ.get("GOLD_NEW_ROOT") or f"{DATALAKE}/gold/weatherapi_v2_2",
+    "old": os.environ.get("GOLD_OLD_ROOT") or f"{DATALAKE}/gold/weatherapi_v2_1",
 }
-EXPECTED_VERSION = "2.1.0"
+EXPECTED_VERSION = "2.2.0"
 TABLES = (
     "dim_city", "dim_date", "dim_condition", "dim_collection", "fact_collection_city",
     "fact_observation_hourly", "fact_forecast_hourly", "fact_forecast_hourly_error",
@@ -109,21 +110,21 @@ for side, root in ROOTS.items():
     con.unregister("b")
     latest[side] = con.execute(f"select * from builds_{side} order by build_sequence desc limit 1").fetchall()[0]
 if "new" not in latest:
-    report("FAIL", "no Gold 2.1.0 build to verify")
+    report("FAIL", "no Gold 2.2.0 build to verify")
     sys.exit(1)
-show("2.1.0 builds", """select build_sequence, gold_version, completed_at_utc, load_mode,
+show("2.2.0 builds", """select build_sequence, gold_version, completed_at_utc, load_mode,
                                json_extract(row_counts_json, '$.fact_observation_hourly') as observations
                         from builds_new order by build_sequence""")
-check("every 2.1.0 build declares GOLD_VERSION 2.1.0",
+check("every 2.2.0 build declares GOLD_VERSION 2.2.0",
       scalar(f"select count(*) from builds_new where gold_version <> '{EXPECTED_VERSION}'") == 0)
-check("first 2.1.0 build is a full load",
+check("first 2.2.0 build is a full load",
       scalar("select load_mode from builds_new order by build_sequence limit 1") == "full")
 check("build sequence is contiguous",
       scalar("select max(build_sequence) - min(build_sequence) + 1 = count(*) from builds_new"))
 age_h = (datetime.now(timezone.utc) - latest["new"][2].astimezone(timezone.utc)).total_seconds() / 3600
-check("latest 2.1.0 build is under 26 h old", age_h < 26, f"{age_h:.1f} h")
+check("latest 2.2.0 build is under 26 h old", age_h < 26, f"{age_h:.1f} h")
 if "old" in latest:
-    report("INFO", "frozen 2.0.0 root", f"build {latest['old'][0]} completed {latest['old'][2]}")
+    report("INFO", "frozen 2.1.0 root", f"build {latest['old'][0]} completed {latest['old'][2]}")
 
 # ---------------- Load pinned versions ----------------
 section("LOAD")
@@ -211,25 +212,17 @@ orphans = scalar("""select count(*) from new_fact_forecast_hourly_error e
                                       where o.city_id = e.city_id and o.hour_utc = e.target_hour_utc)""")
 check("hourly errors have their canonical observation", orphans == 0, f"{orphans} orphans")
 
-# ---------------- E. Comparison with the frozen 2.0.0 root ----------------
+# ---------------- E. Comparison with the frozen 2.1.0 root ----------------
 if "old" in latest:
-    section("E. SAME CONTENT AS 2.0.0 ON COMMON INGESTIONS (city_sk excluded)")
+    section("E. SAME CONTENT AS 2.1.0 ON COMMON INGESTIONS (city_sk excluded)")
     con.execute("create table common_ids as select ingestion_id from old_dim_collection")
     con.execute("""create table new_only as select * from new_dim_collection
                    where ingestion_id not in (select ingestion_id from common_ids)""")
-    check("every 2.0.0 collection is in 2.1.0",
+    check("every 2.1.0 collection is in 2.2.0",
           scalar("select count(*) from common_ids where ingestion_id not in (select ingestion_id from new_dim_collection)") == 0)
-    show("collections consumed only by 2.1.0, per UTC day", """
+    show("collections consumed only by 2.2.0, per UTC day", """
         select collected_date, count(*) as collections, min(collected_at_utc) as first, max(collected_at_utc) as last
         from new_only group by 1 order by 1""")
-    # Windowed tables of 2.1.0 may legitimately change from the start of the window
-    # of its own new ingestions: min(collected_at) - 1 day.
-    cutoff = con.execute("select min(collected_at_utc) - interval 1 day from new_only").fetchall()[0][0]
-    if cutoff is None:  # no new ingestion: every windowed row must match too
-        cutoff = datetime(9999, 1, 1, tzinfo=timezone.utc)
-        report("WARN", "2.1.0 has consumed no collection newer than 2.0.0")
-    report("INFO", "comparison cutoff for windowed facts", str(cutoff))
-
     def compare(name, where):
         cols = [c for c in columns(f"old_{name}") if c != "city_sk"]
         if set(cols) - set(columns(f"new_{name}")):
@@ -239,27 +232,77 @@ if "old" in latest:
         only_old = scalar(f"select count(*) from (select {sel} from old_{name} where {where} except all select {sel} from new_{name} where {where})")
         only_new = scalar(f"select count(*) from (select {sel} from new_{name} where {where} except all select {sel} from old_{name} where {where})")
         total = scalar(f"select count(*) from old_{name} where {where}")
-        check(f"{name} identical", only_old == 0 and only_new == 0, f"{total} rows compared, {only_old} only in 2.0.0, {only_new} only in 2.1.0")
+        check(f"{name} identical", only_old == 0 and only_new == 0, f"{total} rows compared, {only_old} only in 2.1.0, {only_new} only in 2.2.0")
 
     compare("dim_collection", "ingestion_id in (select ingestion_id from common_ids)")
     for name in BY_INGESTION:
         compare(name, "ingestion_id in (select ingestion_id from common_ids)")
-    for name, col in BY_TIME.items():
-        bound = f"date '{cutoff.date()}'" if col == "target_local_date" else f"timestamptz '{cutoff.isoformat()}'"
-        compare(name, f"{col} < {bound}")
-        after_old = scalar(f"select count(*) from old_{name} where {col} >= {bound}")
-        after_new = scalar(f"select count(*) from new_{name} where {col} >= {bound}")
-        report("INFO", f"{name} after cutoff", f"{after_old} rows in 2.0.0, {after_new} in 2.1.0")
-    dc = scalar("""select count(*) from (select condition_code, is_day, label_fr, category, is_precipitation from old_dim_condition
-                    except select condition_code, is_day, label_fr, category, is_precipitation from new_dim_condition)""")
-    (report("PASS", "dim_condition unchanged on 2.0.0 codes") if dc == 0 else
-     report("WARN", "dim_condition labels changed (SCD 1 with new collections)", f"{dc} codes"))
-    missing_dates = scalar("select count(*) from old_dim_date where date not in (select date from new_dim_date)")
-    check("dim_date keeps every 2.0.0 date", missing_dates == 0, f"{missing_dates} missing")
-    show("dim_city versions per city: 2.0.0 vs 2.1.0", """
-        select o.city_id, o.versions as v2_0_0, n.versions as v2_1_0
-        from (select city_id, count(*) as versions from old_dim_city group by 1) o
-        join (select city_id, count(*) as versions from new_dim_city group by 1) n using (city_id) order by 1""")
+    show("rows of the facts changed by contract", " union all ".join(
+        f"select '{name}' as fact, (select count(*) from old_{name}) as v2_1, (select count(*) from new_{name}) as v2_2"
+        for name in BY_TIME))
+    moved = scalar("""select count(*) from old_dim_condition o join new_dim_condition n using (condition_code, is_day)
+                      where o.category <> n.category and o.condition_code <> 1036""")
+    check("only code 1036 changed category", moved == 0, f"{moved} others")
+
+# ---------------- E2. Rules of 2.2.0 ----------------
+section("E2. RULES OF 2.2.0")
+bad = scalar("""select count(*) from new_fact_observation_hourly where hour_utc <> date_trunc('hour', observed_at_utc)
+                or distance_to_hour_min < 0 or distance_to_hour_min >= 60""")
+check("each observation is in the slot containing it", bad == 0, f"{bad} rows")
+fog = con.execute("select distinct category from new_dim_condition where condition_code = 1036").fetchall()
+check("code 1036 is fog", fog in ([], [("fog",)]), str(fog))
+INCIDENT = """city_id in ('fr_paris', 'be_brussels') and {0} >= timestamptz '2026-08-17 05:30:00+00'
+              and {0} < timestamptz '2026-08-17 16:30:00+00'"""
+bad = scalar(f"select count(*) from new_fact_observation_hourly where is_anomaly <> ({INCIDENT.format('collected_at_utc')})")
+check("observations flagged exactly in the reviewed incident", bad == 0, f"{bad} rows")
+show("flagged observations", """select city_id, count(*) as hours, min(hour_utc) as first, max(hour_utc) as last,
+     min(temperature_c) as t_min, max(temperature_c) as t_max from new_fact_observation_hourly where is_anomaly group by 1 order by 1""")
+bad = scalar(f"""select count(*) from new_fact_forecast_hourly_error e
+    join new_fact_observation_hourly o on o.city_id = e.city_id and o.hour_utc = e.target_hour_utc
+    where e.observed_temperature_c <> o.temperature_c
+       or abs(e.temperature_error_c - (e.forecast_temperature_c - o.temperature_c)) > 1e-9
+       or e.is_anomaly <> (o.is_anomaly or ({INCIDENT.format('e.issued_at_utc').replace('city_id', 'e.city_id')}))""")
+check("hourly errors follow the canonical observation and the incident", bad == 0, f"{bad} rows")
+show("temperature MAE per lead, without incident", """select case when h <= 6 then 'a 0-6 h' when h <= 12 then 'b 6-12 h'
+     when h <= 24 then 'c 12-24 h' when h <= 48 then 'd 24-48 h' else 'e 48-72 h' end as lead, count(*) as n,
+     round(avg(absolute_temperature_error_c), 3) as mae, round(avg(temperature_error_c), 3) as bias
+     from (select *, date_diff('minute', issued_at_utc, target_hour_utc) / 60.0 as h
+           from new_fact_forecast_hourly_error where not is_anomaly) group by 1 order by 1""")
+
+# ---------------- E3. Dashboard aggregates ----------------
+section("E3. DASHBOARD LAYER")
+try:
+    registry = DeltaTable(f"{ROOTS['new']}/_control/dashboard_builds", storage_options=OPTIONS).to_pyarrow_table()
+except Exception as error:  # noqa: BLE001
+    check("dashboard registry exists", False, type(error).__name__)
+else:
+    con.register("db", registry)
+    aggregates, sources = con.execute("""select aggregate_versions_json, source_table_versions_json from db
+                                         order by build_sequence desc limit 1""").fetchall()[0]
+    check("dashboards published from the latest Gold build", json.loads(sources) == json.loads(latest["new"][4]))
+    for name, version in json.loads(aggregates).items():
+        con.register("src", DeltaTable(f"{ROOTS['new']}/{name}", version=version, storage_options=OPTIONS).to_pyarrow_dataset())
+        con.execute(f"create table {name} as select * from src")
+        con.unregister("src")
+    a = con.execute("""select sum(n), sum(n_anomaly), sum(sum_absolute_error_c), sum(sum_squared_error_c2) from agg_forecast_skill""").fetchall()[0]
+    e = con.execute("""select count(*) filter (not is_anomaly), count(*) filter (is_anomaly),
+        sum(absolute_temperature_error_c) filter (not is_anomaly), sum(squared_temperature_error_c) filter (not is_anomaly)
+        from new_fact_forecast_hourly_error""").fetchall()[0]
+    check("agg_forecast_skill sums to the hourly errors", a[:2] == e[:2] and abs(a[2] - e[2]) < 1 and abs(a[3] - e[3]) < 1, f"n={a[0]}, anomalies={a[1]}")
+    day = con.execute("select sum(observed_hours), sum(anomaly_hours) from agg_city_daily").fetchall()[0]
+    obs = con.execute("select count(*), count(*) filter (is_anomaly) from new_fact_observation_hourly").fetchall()[0]
+    check("agg_city_daily sums to the observations", day == obs, f"{day} vs {obs}")
+    n_rain = scalar(f"""select count(*) from new_fact_forecast_hourly f join new_fact_observation_hourly o
+        on o.city_id = f.city_id and o.hour_utc = f.target_hour_utc
+        where f.chance_of_rain_pct is not null and o.precipitation_mm is not null and not o.is_anomaly
+        and not ({INCIDENT.format('f.issued_at_utc').replace('city_id', 'f.city_id')})""")
+    check("agg_rain_skill counts every scored forecast", scalar("select sum(n) from agg_rain_skill") == n_rain, f"n={n_rain}")
+    show("rain calibration", """select probability_bin_pct, sum(n) as n, round(100 * sum(sum_probability) / sum(n), 1) as announced_pct,
+        round(100.0 * sum(n_rain) / sum(n), 1) as observed_pct from agg_rain_skill group by 1 order by 1""")
+    show("climate per city", """select city_id, count(*) as days, round(100.0 * sum(observed_hours) / sum(expected_hours), 2) as slots_pct,
+        min(temperature_min_c) as t_min, max(temperature_max_c) as t_max, count(*) filter (temperature_max_c >= 30) as days_30,
+        count(*) filter (temperature_min_c < 0) as frost_days, count(*) filter (wind_gust_max_kph >= 60) as gust_days
+        from agg_city_daily group by 1 order by 1""")
 
 # ---------------- F. Freshness of the new ingestions ----------------
 section("F. FRESHNESS")

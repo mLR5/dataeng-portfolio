@@ -1,0 +1,128 @@
+/// Scores additifs des prévisions horaires de température (prévu moins observé).
+table 'Erreur de température'
+	lineageTag: ae41cfd2-1e14-5f60-91ec-49e4803d9fce
+
+	/// MAE, hors incidents.
+	measure 'Erreur absolue moyenne' = DIVIDE ( SUM ( 'Erreur de température'[Somme erreurs absolues] ), SUM ( 'Erreur de température'[N] ) )
+		formatString: 0.00" °C"
+		lineageTag: b2ba89b4-8103-5bb8-be3d-21b452e57771
+
+	/// Positif : la prévision est trop chaude.
+	measure 'Biais' = DIVIDE ( SUM ( 'Erreur de température'[Somme erreurs] ), SUM ( 'Erreur de température'[N] ) )
+		formatString: +0.00" °C";-0.00" °C";0.00" °C"
+		lineageTag: 8cfce14a-656e-5f29-87b6-c8d1582388c7
+
+	measure 'RMSE' = SQRT ( DIVIDE ( SUM ( 'Erreur de température'[Somme erreurs carrées] ), SUM ( 'Erreur de température'[N] ) ) )
+		formatString: 0.00" °C"
+		lineageTag: d67b95cb-c5fe-542e-bce9-a52c10df42c4
+
+	/// Prévisions horaires comparées à une observation.
+	measure 'Prévisions notées' = SUM ( 'Erreur de température'[N] )
+		formatString: #,0
+		lineageTag: 86bdd85a-3b8b-5b23-953f-104cb4b65fdd
+
+	/// Depuis la première date où toutes les villes sélectionnées ont des scores. Seule base juste pour comparer les villes.
+	measure 'Erreur absolue, période commune' =
+			VAR DebutCommun =
+				MAXX (
+					ALLSELECTED ( 'Ville' ),
+					CALCULATE ( MIN ( 'Erreur de température'[Date visée] ), REMOVEFILTERS ( 'Calendrier' ) )
+				)
+			RETURN
+				CALCULATE ( [Erreur absolue moyenne], KEEPFILTERS ( 'Calendrier'[Date] >= DebutCommun ) )
+		formatString: 0.00" °C"
+		lineageTag: 1644569b-ba66-5f0b-a7c3-83e95b2bce58
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 6a07104d-2908-566d-b17d-fa730c88e023
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Date visée'
+		dataType: dateTime
+		isHidden
+		formatString: Short Date
+		lineageTag: e7e911dd-351d-5a54-a666-65061ef28308
+		summarizeBy: none
+		sourceColumn: target_local_date
+
+		annotation SummarizationSetBy = User
+
+	column 'Heure locale'
+		dataType: int64
+		formatString: 0
+		lineageTag: 28893b2e-df66-500b-9361-ff79c9326f24
+		summarizeBy: none
+		sourceColumn: local_hour
+
+		annotation SummarizationSetBy = User
+
+	column Borne
+		dataType: int64
+		isHidden
+		lineageTag: 5eca95f7-2c0d-56b7-a8c4-3bde7a15f206
+		summarizeBy: none
+		sourceColumn: lead_bucket_h
+
+		annotation SummarizationSetBy = User
+
+	column N
+		dataType: int64
+		isHidden
+		lineageTag: a7a6fc20-a563-5169-9131-7eaa5e3b1f7e
+		summarizeBy: none
+		sourceColumn: n
+
+		annotation SummarizationSetBy = User
+
+	column 'N anomalie'
+		dataType: int64
+		isHidden
+		lineageTag: 9102ba7a-af0a-5436-b6bb-65960a760f94
+		summarizeBy: none
+		sourceColumn: n_anomaly
+
+		annotation SummarizationSetBy = User
+
+	column 'Somme erreurs'
+		dataType: double
+		isHidden
+		lineageTag: 556190e4-1372-5751-b007-018d4d8624cc
+		summarizeBy: none
+		sourceColumn: sum_error_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Somme erreurs absolues'
+		dataType: double
+		isHidden
+		lineageTag: 052306e4-a2de-5ec9-b38d-cd1752aff320
+		summarizeBy: none
+		sourceColumn: sum_absolute_error_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Somme erreurs carrées'
+		dataType: double
+		isHidden
+		lineageTag: 207d80f6-e8a3-5c17-a854-59806efee258
+		summarizeBy: none
+		sourceColumn: sum_squared_error_c2
+
+		annotation SummarizationSetBy = User
+
+	partition 'Erreur de température' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "agg_forecast_skill"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "target_local_date", "local_hour", "lead_bucket_h", "n", "n_anomaly", "sum_error_c", "sum_absolute_error_c", "sum_squared_error_c2"}),
+					Types = Table.TransformColumnTypes(Colonnes, {{"target_local_date", type date}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

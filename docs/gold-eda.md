@@ -19,7 +19,8 @@ données permettent de montrer, leurs limites, et en déduit quatre tableaux de 
 ## Vérification de Gold 2.1.0
 
 Contrôle en lecture seule du 20 décembre 2026, par
-[gold_verify_v2_1.py](../.github/profile/gold_verify_v2_1.py) (même workflow) :
+`gold_verify_v2_1.py`, remplacé depuis par
+[gold_verify_v2_2.py](../.github/profile/gold_verify_v2_2.py) (même workflow) :
 **PASS, aucun contrôle en échec**. Détail :
 [eda/gold-verify-2.1.0-2026-12-20.txt](eda/gold-verify-2.1.0-2026-12-20.txt).
 
@@ -262,26 +263,21 @@ Quatre pages, chacune déduite d'un usage que les données permettent réellemen
 - Sources : `dim_collection`, `fact_collection_city`, `fact_observation_hourly`,
   `_control/builds`. Aucune nouvelle table n'est nécessaire.
 
-## 7. Décisions ouvertes et suite
+## 7. Décisions prises
 
-1. **Heure canonique des observations (Gold 2.2.0)** : rattacher chaque
-   observation au créneau qui la contient (`date_trunc('hour', observed_at_utc)`)
-   au lieu de l'heure la plus proche, avec une règle de départage quand plusieurs
-   observations tombent dans le même créneau (la plus récente). C'est un
-   changement de contrat : nouvelle `GOLD_VERSION`, nouvelle racine, tests et
-   `gold_root` de l'infra mis à jour, puis vérification contre la 2.1.0 (seules
-   les tables d'observation et d'erreur doivent changer).
-2. **Premier build incrémental 2.1.0** (lundi 21/12, 02:00 UTC) : relancer la
-   vérification pour couvrir le chemin MERGE.
-3. **Marquage des anomalies** : liste de contrôle revue (comme le registre des
-   villes) ou règle automatique (écart ≥ 12 °C à la normale glissante sur plusieurs
-   heures consécutives) ; jamais de suppression des faits.
-4. **Outil** : Databricks AI/BI (lecture directe d'Unity Catalog, sans export) ou
-   Power BI. Les pages ci-dessus sont indépendantes de ce choix.
-5. **Couche de lecture** : reprendre `agg_city_daily` et les trois vues de
-   `codex/gold-dashboard-data` (écrites pour Gold 1.0.0) sur la racine 2.2.0 et le
-   chargement incrémental, puis ajouter `agg_forecast_skill`.
-6. Catégoriser le code 1036 (`fog`).
+1. **Heure canonique (Gold 2.2.0)** : chaque observation appartient au créneau qui la
+   contient.
+2. **Incident du 17 août** : registre revu `GOLD_PROVIDER_ANOMALIES`, colonne
+   `is_anomaly`, aucune donnée supprimée. Le pic isolé du 29 juillet n'est pas marqué :
+   une seule heure, sans preuve d'un incident du fournisseur.
+3. **Seuil de couverture** : 98 % des collectes horaires des 30 derniers jours, et non
+   plus des créneaux de tout l'historique.
+4. **Code 1036** rangé dans `fog`.
+5. **Couche de lecture** : `agg_city_daily`, `agg_forecast_skill`, `agg_rain_skill` et
+   trois vues ([gold-dashboard.md](gold-dashboard.md)).
+6. **Outil** : Power BI ([powerbi/README.md](../powerbi/README.md)). Les erreurs min/max
+   quotidiennes, la rose des vents et la révision des prévisions, envisagées au § 6, ne
+   sont pas dans cette première version.
 
 ## Relancer l'analyse
 
@@ -289,8 +285,8 @@ Pousser une modification de `.github/profile/gold_eda.py` sur la branche de
 travail déclarée dans le workflow, ou le lancer manuellement depuis Actions
 (`workflow_dispatch`, une fois le workflow sur `main`). Les tableaux sont dans le
 log de l'étape « Explore Gold », et la copie JSON dans l'artefact `gold-eda`. Le
-script lit `gold/weatherapi_v2_1` dès qu'un build 2.1.0 existe, sinon
-`gold/weatherapi_v2`.
+script lit `gold/weatherapi_v2_2` dès qu'un build 2.2.0 existe, sinon
+`gold/weatherapi_v2_1`.
 
 Test local sur un Gold synthétique : définir `GOLD_ROOT` vers une racine Delta
 locale contenant `_control/builds` et les dix tables, puis exécuter

@@ -1,0 +1,67 @@
+relationship 1293fdf8-b6de-51e9-8988-e60e014fcb1f
+	fromColumn: 'Climat quotidien'.'Date locale'
+	toColumn: Calendrier.Date
+
+relationship ef943e19-47bc-58ec-ac44-51099f66eb83
+	fromColumn: 'Observation horaire'.'Date locale'
+	toColumn: Calendrier.Date
+
+relationship cf4d42e0-57b8-5bb4-8c20-d76d774e33f3
+	fromColumn: 'Erreur de température'.'Date visée'
+	toColumn: Calendrier.Date
+
+relationship d7012f09-b33b-53e7-b065-58a8867b10f3
+	fromColumn: 'Calibration de la pluie'.'Date visée'
+	toColumn: Calendrier.Date
+
+relationship 71342fce-765c-5287-98ac-683442c1af38
+	fromColumn: Collecte.'Date de collecte'
+	toColumn: Calendrier.Date
+
+relationship a354a53b-a868-5752-992f-603710d28cab
+	fromColumn: 'Climat quotidien'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship f1702f79-9b45-53ee-998d-f08678f06017
+	fromColumn: 'Observation horaire'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship fcff5c46-4b05-5ec0-b5f8-d20b8619712d
+	fromColumn: 'Erreur de température'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship 5aecf2e7-95cd-5458-b515-44e280608195
+	fromColumn: 'Calibration de la pluie'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship fea330ba-2157-5f40-be4c-e9e7a9f29eb8
+	fromColumn: 'Météo actuelle'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship bcec1eb6-74d8-5956-ab5f-4d00a1ec87a3
+	fromColumn: 'Prévision horaire'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship 7d9da728-0243-567a-a30b-ec211357540d
+	fromColumn: 'Prévision quotidienne'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship ea75e206-a488-56c5-8a7e-570e5886a08d
+	fromColumn: 'Collecte par ville'.'Id ville'
+	toColumn: Ville.'Id ville'
+
+relationship cab9fae3-33fe-5ba4-98a9-641bff78adb6
+	fromColumn: 'Observation horaire'.'Clé condition'
+	toColumn: Condition.'Clé condition'
+
+relationship e0cb9093-bc9b-594c-8e13-8875f99332cf
+	fromColumn: 'Erreur de température'.Borne
+	toColumn: 'Échéance'.Borne
+
+relationship d59f89b4-a6f4-51ac-86d2-2cca401fc3e1
+	fromColumn: 'Calibration de la pluie'.Borne
+	toColumn: 'Échéance'.Borne
+
+relationship e90dd10b-e9ef-5f5e-bf16-a7b7e2e2ad99
+	fromColumn: 'Collecte par ville'.'Id collecte'
+	toColumn: Collecte.'Id collecte'

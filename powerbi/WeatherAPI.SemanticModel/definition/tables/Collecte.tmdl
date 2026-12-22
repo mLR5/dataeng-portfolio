@@ -1,0 +1,94 @@
+/// Une ligne par collecte horaire publiée en Silver.
+table Collecte
+	lineageTag: bcb020f0-247d-5919-8bf6-de83f3bd9a01
+
+	measure 'Collectes' = COUNTROWS ( 'Collecte' )
+		formatString: #,0
+		lineageTag: 36e591c1-0487-57cb-89c6-f236f2739314
+
+	/// 24 par jour UTC. Le premier et le dernier jour sont partiels.
+	measure 'Collectes attendues' = 24 * DISTINCTCOUNT ( 'Collecte'[Date de collecte] )
+		formatString: #,0
+		lineageTag: d0388e5a-a840-572e-bcbe-8500b92a9234
+
+	measure 'Dernière collecte (UTC)' = MAX ( 'Collecte'[Collectée à (UTC)] )
+		formatString: dd/mm hh:nn
+		lineageTag: 6d9c9492-4019-513d-950f-7c17388c659c
+
+	/// Collectes reçues sur les 720 attendues. Le chargement Gold se bloque sous 98 % par ville.
+	measure 'Collectes sur 30 jours' =
+			VAR Fin = CALCULATE ( MAX ( 'Collecte'[Collectée à (UTC)] ), REMOVEFILTERS ( 'Calendrier' ) )
+			RETURN
+				DIVIDE (
+					CALCULATE (
+						COUNTROWS ( 'Collecte' ),
+						REMOVEFILTERS ( 'Calendrier' ),
+						'Collecte'[Collectée à (UTC)] > Fin - 30 && 'Collecte'[Collectée à (UTC)] <= Fin
+					),
+					30 * 24
+				)
+		formatString: 0.0 %
+		lineageTag: 559fad3d-ff17-5e32-b0a9-5fc9ead50ae7
+
+	/// Champs du fournisseur absents du contrat Silver.
+	measure 'Chemins inconnus (total)' = SUM ( 'Collecte'[Chemins inconnus] ) + 0
+		formatString: #,0
+		lineageTag: 52273345-599f-5a3e-a8d2-ccfe55458a57
+
+	column 'Id collecte'
+		dataType: string
+		isHidden
+		isKey
+		lineageTag: 5eee54b7-2860-5f88-8ee0-c19fdd57e86a
+		summarizeBy: none
+		sourceColumn: ingestion_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Collectée à (UTC)'
+		dataType: dateTime
+		formatString: dd/mm/yyyy hh:nn
+		lineageTag: 6a083125-4dcd-50f7-9b19-4693dbb6fed0
+		summarizeBy: none
+		sourceColumn: collected_at_utc
+
+		annotation SummarizationSetBy = User
+
+	column 'Date de collecte'
+		dataType: dateTime
+		isHidden
+		formatString: Short Date
+		lineageTag: f953dcfa-ca77-520c-b1ef-d47ae5fa77d7
+		summarizeBy: none
+		sourceColumn: collected_date
+
+		annotation SummarizationSetBy = User
+
+	column 'Statut de publication'
+		dataType: string
+		lineageTag: 906c0ad9-7447-5e72-9e52-3aed90487aca
+		summarizeBy: none
+		sourceColumn: publication_status
+
+		annotation SummarizationSetBy = User
+
+	column 'Chemins inconnus'
+		dataType: int64
+		isHidden
+		lineageTag: 5f558ef0-9e4a-590d-bdf3-4874fb07c896
+		summarizeBy: none
+		sourceColumn: unknown_path_count
+
+		annotation SummarizationSetBy = User
+
+	partition Collecte = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "dim_collection"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"ingestion_id", "collected_at_utc", "collected_date", "publication_status", "unknown_path_count"}),
+					Types = Table.TransformColumnTypes(Colonnes, {{"collected_at_utc", type datetime}, {"collected_date", type date}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

@@ -1,0 +1,64 @@
+/// Dates locales des villes ; date UTC pour les collectes.
+table Calendrier
+	lineageTag: d078bf14-47d8-5ed9-b8d3-f5fdf12eaf56
+	dataCategory: Time
+
+	column Date
+		dataType: dateTime
+		isKey
+		formatString: Short Date
+		lineageTag: c2b0279b-be0e-5993-8961-7708b5827e97
+		summarizeBy: none
+		sourceColumn: date
+
+		annotation SummarizationSetBy = User
+
+	column 'Année'
+		dataType: int64
+		formatString: 0
+		lineageTag: 5486cb93-159a-532f-b74b-b49517174129
+		summarizeBy: none
+		sourceColumn: year
+
+		annotation SummarizationSetBy = User
+
+	column 'N° mois'
+		dataType: int64
+		isHidden
+		lineageTag: 43598207-90f3-51d1-8116-363235387d77
+		summarizeBy: none
+		sourceColumn: month
+
+		annotation SummarizationSetBy = User
+
+	column Mois
+		dataType: string
+		lineageTag: 28f061fb-7717-5168-852c-2caff6947d17
+		summarizeBy: none
+		sourceColumn: Mois
+		sortByColumn: 'N° mois'
+
+		annotation SummarizationSetBy = User
+
+	column 'Début du mois'
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: e720f000-8bff-5df4-b6bc-f22a80c66bd7
+		summarizeBy: none
+		sourceColumn: Début du mois
+
+		annotation SummarizationSetBy = User
+
+	partition Calendrier = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "dim_date"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"date", "year", "month"}),
+					Mois = Table.AddColumn(Colonnes, "Mois", each Date.ToText(Date.From([date]), [Format = "MMM", Culture = "fr-FR"]), type text),
+					#"Début du mois" = Table.AddColumn(Mois, "Début du mois", each Date.StartOfMonth(Date.From([date])), type date),
+					Types = Table.TransformColumnTypes(#"Début du mois", {{"date", type date}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

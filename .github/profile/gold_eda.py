@@ -9,8 +9,8 @@ The results feed the dashboard design: volumes and coverage, weather profiles,
 forecast skill and data quality. A JSON copy of every result is written to
 ``EDA_OUTPUT`` (default ``gold-eda.json``), uploaded as the workflow artifact.
 
-Gold 2.1.0 writes gold/weatherapi_v2_1. Until its first build exists the script
-falls back to gold/weatherapi_v2 (2.0.0): weather facts are identical, only the
+Gold 2.2.0 writes gold/weatherapi_v2_2. Until its first build exists the script
+falls back to gold/weatherapi_v2_1 (2.1.0): observations and errors differ, the
 dim_city versions differ, so every join below uses ``city_id``, never ``city_sk``.
 """
 import json
@@ -29,7 +29,7 @@ DATALAKE = f"abfss://datalake@{ACCOUNT}.dfs.core.windows.net"
 OPTIONS = {"account_name": ACCOUNT, "account_key": KEY} if ACCOUNT else {}
 # Local override only for testing the script on synthetic tables.
 ROOTS = ([os.environ["GOLD_ROOT"]] if os.environ.get("GOLD_ROOT")
-         else [f"{DATALAKE}/gold/weatherapi_v2_1", f"{DATALAKE}/gold/weatherapi_v2"])
+         else [f"{DATALAKE}/gold/weatherapi_v2_2", f"{DATALAKE}/gold/weatherapi_v2_1"])
 OUTPUT = os.environ.get("EDA_OUTPUT", "gold-eda.json")
 
 TABLES = (

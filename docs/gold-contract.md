@@ -8,14 +8,15 @@ La version 2.0.0 ajoute le chargement incrémental par MERGE, `dim_city` en SCD 
 SCD 1. La version 2.1.0 corrige la SCD 2 : seules les modifications revues du
 registre ouvrent une version de ville (voir « Dimensions et suivi des collectes »).
 La version 2.2.0 rattache chaque observation au créneau horaire qui la contient,
-et non plus à l'heure la plus proche (voir « Observation canonique »). Elle écrit
+et non plus à l'heure la plus proche (voir « Observation canonique »), marque les
+incidents du fournisseur (`is_anomaly`) et range le code 1036 dans `fog`. Elle écrit
 dans une nouvelle racine, `gold/weatherapi_v2_2` : les racines 1.0.0
 `gold/weatherapi`, 2.0.0 `gold/weatherapi_v2` et 2.1.0 `gold/weatherapi_v2_1`
 restent sur le stockage et ne sont plus alimentées.
 
 Ce contrat implémente l'étape 4 du modèle WeatherAPI v4 : quatre dimensions et six
-faits. `agg_city_daily`, les vues du dashboard et `features_city_hourly` appartiennent
-aux étapes suivantes. Il utilise Silver v2 sans modifier ses règles ni ses snapshots.
+faits. `agg_city_daily`, les autres agrégats et les vues du dashboard ont leur propre
+contrat ([gold-dashboard.md](gold-dashboard.md)) ; `features_city_hourly` appartient à une étape suivante. Il utilise Silver v2 sans modifier ses règles ni ses snapshots.
 
 Le document v4 renvoie à une v3 non présente dans le dépôt pour plusieurs détails.
 Les choix complémentaires ci-dessous sont donc explicités ; ils ne sont pas
@@ -225,6 +226,16 @@ hh:00), rare depuis juin.
 La date et l'heure locales sont celles de **l'heure canonique**, pas celles de
 l'instant brut ; une observation à 23 h 45 reste sur son jour. Les répétitions d'heure locale au changement d'heure gardent deux clés
 UTC distinctes.
+
+**Incidents du fournisseur.** `GOLD_PROVIDER_ANOMALIES` est un registre revu :
+ville, intervalle de collecte UTC, raison. Les réponses collectées dans l'intervalle
+gardent leurs lignes et leurs valeurs, avec `is_anomaly = true` dans
+`fact_observation_hourly`. Une erreur (`fact_forecast_hourly_error`,
+`fact_forecast_daily_error`) est marquée si sa prévision ou son observation l'est.
+`fact_forecast_hourly` et `fact_forecast_daily` ne portent pas la colonne. Seul
+incident recensé : Paris et Bruxelles, collectes du 17 août 2026 de 06:00 à 16:00
+UTC, températures proches de 0 °C. Après une modification du registre, lancer
+`mode=full` ; sinon le recalcul complet du dimanche l'applique.
 
 Une relation de condition n'est résolue que si son code est disponible et son
 couple jour/nuit est défini. En quotidien, `is_day` reste `true` même quand le code
