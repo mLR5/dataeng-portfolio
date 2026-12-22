@@ -51,6 +51,7 @@ def load_notebook(name):
 silver_rules = load_notebook("silver_rules")
 silver_pipeline = load_notebook("silver_pipeline")
 gold_pipeline = load_notebook("gold_pipeline")
+gold_dashboard = load_notebook("gold_dashboard")
 
 
 def _session(with_delta):

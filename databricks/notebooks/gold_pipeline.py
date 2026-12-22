@@ -46,12 +46,12 @@ class GoldPaths:
         object.__setattr__(self, "root", SilverPaths(self.root).root)
 
     def table(self, name):
-        if name in GOLD_SCHEMAS:
+        if name in GOLD_SCHEMAS or name in DASHBOARD_SCHEMAS:
             return f"{self.root}/{name}"
         if name in GOLD_CONTROL_SCHEMAS:
             return f"{self.root}/_control/{name}"
-        if name == "builds":
-            return f"{self.root}/_control/builds"
+        if name in ("builds", "dashboard_builds"):
+            return f"{self.root}/_control/{name}"
         raise ValueError("Unknown Gold table")
 
 
@@ -181,11 +181,11 @@ def _gold_inputs(spark, silver_root, previous, start, end):
 
 
 def _gold_schema(name):
-    return GOLD_SCHEMAS[name] if name in GOLD_SCHEMAS else GOLD_CONTROL_SCHEMAS[name]
+    return {**GOLD_SCHEMAS, **GOLD_CONTROL_SCHEMAS, **DASHBOARD_SCHEMAS}[name]
 
 
 def _gold_keys(name):
-    return GOLD_TABLE_KEYS[name] if name in GOLD_TABLE_KEYS else GOLD_CONTROL_KEYS[name]
+    return {**GOLD_TABLE_KEYS, **GOLD_CONTROL_KEYS, **DASHBOARD_TABLE_KEYS}[name]
 
 
 def _gold_null_safe(left, right, columns):
@@ -512,8 +512,35 @@ def validate_gold(spark, tables):
     return counts
 
 
+def gold_collection_coverage(tables):
+    """Hourly collections with a valid observation over the last 30 days, per city.
+
+    The window ends at the latest collection of the root, so a city that stopped
+    answering loses coverage. It starts no earlier than the city's first valid
+    collection. This measures the collection, not the hourly slots: the provider
+    can answer two consecutive collections with the same slot.
+    """
+    collections = tables["dim_collection"].where("collected_at_utc IS NOT NULL").select(
+        "ingestion_id", F.date_trunc("hour", F.col("collected_at_utc") + F.expr("INTERVAL 30 MINUTES")).alias("_hour"))
+    last = collections.agg(F.max("_hour").alias("_last"))
+    valid = (tables["fact_collection_city"].where("observation_valid > 0")
+             .join(collections, "ingestion_id").select("city_id", "_hour").distinct())
+    first = valid.groupBy("city_id").agg(F.min("_hour").alias("_first")).crossJoin(last)
+    window_hours = GOLD_COVERAGE_WINDOW_DAYS * 24
+    start = F.greatest(F.col("_first"), F.col("_last") - F.expr(f"INTERVAL {window_hours - 1} HOURS"))
+    spans = first.select("city_id", start.alias("_start"), "_last")
+    rows = (valid.join(spans, "city_id").groupBy("city_id", "_start", "_last")
+            .agg(F.sum(F.when(F.col("_hour") >= F.col("_start"), 1).otherwise(0)).alias("collected_hours"))
+            .withColumn("expected_hours", ((F.col("_last").cast("long") - F.col("_start").cast("long")) / 3600 + 1).cast("long"))
+            .orderBy("city_id").collect())
+    return [{"city_id": r["city_id"], "first_hour": r["_start"].isoformat(), "last_hour": r["_last"].isoformat(),
+             "collected_hours": r["collected_hours"], "expected_hours": r["expected_hours"],
+             "coverage_pct": r["collected_hours"] * 100.0 / r["expected_hours"]} for r in rows]
+
+
 def gold_quality(tables):
-    """Coverage within each city's available span; daily temperature-order alerts."""
+    """30-day collection coverage (the gate), slot coverage over each city's whole
+    span and daily temperature-order alerts (both informative)."""
     coverage = tables["fact_observation_hourly"].groupBy("city_id").agg(
         F.min("hour_utc").alias("first_hour"), F.max("hour_utc").alias("last_hour"),
         F.count("*").alias("observed_hours"))
@@ -528,17 +555,18 @@ def gold_quality(tables):
     bad = ((F.col("temperature_min_c") > F.col("temperature_avg_c"))
            | (F.col("temperature_avg_c") > F.col("temperature_max_c"))
            | (F.col("temperature_min_c") > F.col("temperature_max_c")))
-    return {"observation_coverage": rows, "daily_temperature_order_alerts": daily.where(bad).count()}
+    return {"collection_coverage": gold_collection_coverage(tables), "observation_coverage": rows,
+            "daily_temperature_order_alerts": daily.where(bad).count()}
 
 
 def _enforce_gold_coverage(quality, minimum):
-    coverage = quality["observation_coverage"]
+    coverage = quality["collection_coverage"]
     if minimum > 0 and not coverage:
         raise ValueError("Gold observation coverage unavailable: no observations")
     if minimum > 0 and set(GOLD_COVERAGE_REQUIRED_CITIES) - {row["city_id"] for row in coverage}:
         raise ValueError("Gold observation coverage unavailable for a required city")
     if any(row["coverage_pct"] < minimum for row in coverage):
-        raise ValueError("Gold observation coverage below configured minimum")
+        raise ValueError("Gold collection coverage of the last 30 days below configured minimum")
 
 
 def _gold_full(spark, paths, source):
@@ -730,7 +758,7 @@ def run_gold(spark, *, silver_root, gold_root, start_date="", end_date="", mode=
     return report
 
 
-def register_gold_tables(spark, paths, uc_schema):
+def register_gold_tables(spark, paths, uc_schema, names=tuple(GOLD_SCHEMAS)):
     """Point ``{uc_schema}.{table}`` at each Gold path; idempotent.
 
     A name registered at another location (the v1 root gold/weatherapi) is
@@ -744,7 +772,7 @@ def register_gold_tables(spark, paths, uc_schema):
         raise ValueError("Cannot register unpublished Gold")
     catalog, schema = uc_schema.split(".")
     actions = {}
-    for name in GOLD_SCHEMAS:
+    for name in names:
         qualified = f"`{catalog}`.`{schema}`.`{name}`"
         location = paths.table(name)
         if spark.catalog.tableExists(qualified):

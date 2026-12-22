@@ -1,5 +1,5 @@
 """Boundary cases of the source notebook's Gold dimension transformations."""
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 
 from pyspark.sql import types as T
@@ -192,3 +192,23 @@ def test_gold_collection_failed_is_not_a_geography_rejection(spark):
     rows = {r.city_id: r for r in gold._gold_collection_city(spark, inputs).collect()}
     assert rows["gb_london"].collection_status == "collection_failed"
     assert rows["gb_london"].observation_valid == rows["gb_london"].forecast_hourly_valid == 0
+
+
+def test_gold_flags_the_reviewed_provider_incident_without_deleting_it(spark):
+    """17 August 2026: responses near 0 degC collected from 06:00 to 16:00 UTC."""
+    def observation(hour, minute, city="fr_paris"):
+        at = datetime(2026, 8, 17, hour, minute, tzinfo=timezone.utc)
+        return _row(gold.OBSERVATION_TABLE, ingestion_id=f"{city}-{hour}", city_id=city, temperature_c=0.7,
+                    observed_at_utc=at, collected_at_utc=at + timedelta(minutes=15))
+    rows = [observation(4, 45), observation(5, 45), observation(15, 45), observation(16, 45),
+            observation(10, 45, "gb_london")]
+    actual = {r.ingestion_id: r.is_anomaly
+              for r in gold._gold_observations(_inputs(spark, observation_snapshots=rows)).collect()}
+    assert actual == {"fr_paris-4": False, "fr_paris-5": True, "fr_paris-15": True, "fr_paris-16": False,
+                      "gb_london-10": False}
+
+
+def test_gold_smoke_haze_is_fog(spark):
+    counts = spark.createDataFrame([(1036, True, "Brume de fumée", 3)], gold.GOLD_CONTROL_SCHEMAS["condition_label_counts"])
+    actual = gold.gold_dim_condition_from_counts(counts).first()
+    assert (actual.category, actual.is_precipitation) == ("fog", False)

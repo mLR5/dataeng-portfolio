@@ -165,6 +165,15 @@ def gold_resolve_city_sk(frame, dim_city, instant, table):
     return _gold_dimension_project(resolved, table)
 
 
+def gold_is_anomaly(city_id, collected_at):
+    """True for responses collected during a reviewed provider incident."""
+    flag = F.lit(False)
+    for city, start, end, _reason in GOLD_PROVIDER_ANOMALIES:
+        flag = flag | ((city_id == F.lit(city)) & (collected_at >= gold_timestamp_literal(start))
+                       & (collected_at < gold_timestamp_literal(end)))
+    return flag
+
+
 def gold_observation_hour(observed_at):
     """Hourly slot containing the observation instant (GOLD_VERSION 2.2.0).
 
@@ -189,6 +198,7 @@ def gold_canonical_observations(raw):
     kept = candidates.withColumn("_rank", F.row_number().over(order)).where("_rank = 1")
     local = F.from_utc_timestamp(F.col("hour_utc"), F.col("source_timezone"))
     kept = kept.withColumn("local_date", F.to_date(local)).withColumn("local_hour", F.hour(local))
+    kept = kept.withColumn("is_anomaly", gold_is_anomaly(F.col("city_id"), F.col("collected_at_utc")))
     if "city_sk" not in kept.columns:
         kept = kept.withColumn("city_sk", F.lit(None).cast("string"))
     return _gold_dimension_project(kept, "fact_observation_hourly")
@@ -235,7 +245,7 @@ def _gold_dim_date(inputs, observations):
 _GOLD_CONDITION_GROUPS = {
     "clear": (1000,),
     "cloud": (1003, 1006, 1009),
-    "fog": (1030, 1135, 1147),
+    "fog": (1030, 1036, 1135, 1147),  # 1036: "Brume de fumée", absent from the published list
     "rain": (1063, 1072, 1150, 1153, 1168, 1171, 1180, 1183, 1186, 1189, 1192, 1195, 1198, 1201, 1240, 1243, 1246),
     "snow": (1066, 1114, 1117, 1210, 1213, 1216, 1219, 1222, 1225, 1255, 1258),
     "sleet": (1069, 1204, 1207, 1237, 1249, 1252, 1261, 1264),

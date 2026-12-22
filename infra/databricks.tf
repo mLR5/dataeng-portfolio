@@ -32,6 +32,12 @@ variable "databricks_alert_emails" {
   default     = []
 }
 
+variable "databricks_reader_principals" {
+  description = "Databricks users or groups allowed to read the catalog, for Power BI (GitHub variable DATABRICKS_READER_PRINCIPALS)."
+  type        = list(string)
+  default     = []
+}
+
 # Deployment service principal, also the owner of the job and its Unity Catalog grants.
 variable "databricks_client_id" {
   type      = string
@@ -77,7 +83,8 @@ locals {
   ]) : toset([])
   # Shared folder: Gold loads the deployed Silver reader with a relative %run.
   gold_notebooks = var.databricks_enabled ? toset([
-    "gold_contract", "gold_dimensions", "gold_forecasts", "gold_pipeline", "gold_build",
+    "gold_contract", "gold_dimensions", "gold_forecasts", "gold_pipeline", "gold_dashboard",
+    "gold_build",
   ]) : toset([])
 }
 
@@ -279,6 +286,14 @@ resource "databricks_grants" "catalog" {
   grant {
     principal  = var.databricks_client_id
     privileges = ["CREATE_TABLE", "MODIFY", "SELECT", "USE_CATALOG", "USE_SCHEMA"]
+  }
+  # Read-only access of the report authors: tables and views, never the storage.
+  dynamic "grant" {
+    for_each = toset(var.databricks_reader_principals)
+    content {
+      principal  = grant.value
+      privileges = ["SELECT", "USE_CATALOG", "USE_SCHEMA"]
+    }
   }
 }
 

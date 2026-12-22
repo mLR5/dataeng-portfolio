@@ -21,11 +21,17 @@ from pyspark.sql import types as T
 # to the nearest hour (10:45 -> 11:00): WeatherAPI's current value is that slot's value,
 # so 2.1.0 scored each forecast against the previous hour. The latest observation of
 # the slot wins.
+# Rows of a reviewed provider incident carry is_anomaly (GOLD_PROVIDER_ANOMALIES), code
+# 1036 joins the fog category, and the coverage gate covers the last 30 days.
 # The contract forbids mixing versions in one root: 2.2.0 writes gold/weatherapi_v2_2.
 GOLD_VERSION = "2.2.0"
 # v4's historical coverage acceptance applies to these two cities; London has
 # no geographically valid observations before 19 October 2026.
 GOLD_COVERAGE_REQUIRED_CITIES = ("fr_paris", "be_brussels")
+# The gate looks for a current collection outage: hourly collections with a valid
+# observation over the last 30 days. Hourly slots the provider skipped (two
+# responses describing the same slot) are reported, never blocking.
+GOLD_COVERAGE_WINDOW_DAYS = 30
 
 
 def _gold_field(name, dtype, nullable=False):
@@ -105,6 +111,7 @@ GOLD_SCHEMAS = {
         ("city_id", _GS), ("city_sk", _GS), ("hour_utc", _GT), ("observed_at_utc", _GT),
         ("distance_to_hour_min", _GD), ("ingestion_id", _GS),
         ("collected_at_utc", _GT), ("local_date", _GDATE), ("local_hour", _GI),
+        ("is_anomaly", _GB),
     ]) + _gold_metrics(OBSERVATION_TABLE, GOLD_OBSERVATION_METRICS)),
     "fact_forecast_hourly": T.StructType(_gold_fields([
         ("city_id", _GS), ("city_sk", _GS), ("target_hour_utc", _GT), ("issued_at_utc", _GT),
@@ -117,6 +124,7 @@ GOLD_SCHEMAS = {
         ("observed_at_utc", _GT), ("forecast_temperature_c", _GD),
         ("observed_temperature_c", _GD), ("temperature_error_c", _GD),
         ("absolute_temperature_error_c", _GD), ("squared_temperature_error_c", _GD),
+        ("is_anomaly", _GB),
     ])),
     "fact_forecast_daily": T.StructType(_gold_fields([
         ("city_id", _GS), ("city_sk", _GS), ("target_local_date", _GDATE), ("issued_at_utc", _GT),
@@ -125,6 +133,7 @@ GOLD_SCHEMAS = {
     "fact_forecast_daily_error": T.StructType(_gold_fields([
         ("city_id", _GS), ("city_sk", _GS), ("target_local_date", _GDATE), ("issued_at_utc", _GT),
         ("ingestion_id", _GS), ("expected_hours", _GL), ("observed_hours", _GL),
+        ("is_anomaly", _GB),
     ]) + _gold_fields([
         spec
         for metric in ("min", "max", "avg")
@@ -251,6 +260,16 @@ GOLD_CITY_COORDINATE_DECIMALS = 4
 # collection at or after the effective instant, identically in full and
 # incremental builds. Empty since GOLD_VERSION 2.1.0.
 GOLD_CITY_REGISTRY_CHANGES = ()
+# Reviewed provider incidents: (city_id, collected from, collected before, reason), UTC.
+# Every value of the responses collected in the interval is wrong. Rows are kept and
+# flagged (is_anomaly), so that aggregates can leave them out. After a change here,
+# run mode=full: an incremental build only rewrites its window (Sunday's full
+# rebuild applies it otherwise).
+GOLD_PROVIDER_ANOMALIES = tuple(
+    (city_id, datetime(2026, 8, 17, 5, 30, tzinfo=timezone.utc),
+     datetime(2026, 8, 17, 16, 30, tzinfo=timezone.utc),
+     "Provider returned temperatures near 0 degC (observations and forecasts) in mid-August")
+    for city_id in ("fr_paris", "be_brussels"))
 GOLD_CITY_SK_LENGTH = 16
 GOLD_CITY_SK_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ"  # Spark: yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'
 
@@ -285,4 +304,46 @@ GOLD_CONTROL_SCHEMAS = {
 GOLD_CONTROL_KEYS = {
     "condition_label_counts": ("condition_code", "is_day", "label"),
     "city_locations": ("ingestion_id", "city_id"),
+}
+
+
+# COMMAND ----------
+
+# --- Reading layer of the dashboards (gold_dashboard) ----------------------------
+
+# A derived contract: it changes neither the ten tables above nor GOLD_VERSION.
+DASHBOARD_VERSION = "1.0.0"
+DASHBOARD_LEAD_BUCKET_HOURS = 6
+DASHBOARD_TABLE_KEYS = {
+    "agg_city_daily": ("city_id", "local_date"),
+    "agg_forecast_skill": ("city_id", "target_local_date", "local_hour", "lead_bucket_h"),
+    "agg_rain_skill": ("city_id", "target_local_date", "lead_bucket_h", "probability_bin_pct"),
+}
+DASHBOARD_CLUSTER_COLUMNS = ("city_id",)
+DASHBOARD_SCHEMAS = {
+    "agg_city_daily": T.StructType(_gold_fields([
+        ("city_id", _GS), ("local_date", _GDATE),
+        ("expected_hours", _GL), ("observed_hours", _GL), ("anomaly_hours", _GL),
+        ("coverage_pct", _GD), ("is_complete", _GB),
+        ("temperature_observed_hours", _GL),
+        ("temperature_min_c", _GD, True), ("temperature_max_c", _GD, True),
+        ("temperature_avg_c", _GD, True),
+        ("humidity_observed_hours", _GL), ("humidity_avg_pct", _GD, True),
+        ("wind_observed_hours", _GL), ("wind_avg_kph", _GD, True),
+        ("wind_max_kph", _GD, True),
+        ("wind_gust_observed_hours", _GL), ("wind_gust_max_kph", _GD, True),
+        ("precipitation_observed_hours", _GL),
+        ("precipitation_total_mm", _GD, True), ("precipitation_is_complete", _GB),
+        ("sunrise_utc", _GT, True), ("sunset_utc", _GT, True),
+        ("daylight_hours", _GD, True),
+    ])),
+    "agg_forecast_skill": T.StructType(_gold_fields([
+        ("city_id", _GS), ("target_local_date", _GDATE), ("local_hour", _GI), ("lead_bucket_h", _GI),
+        ("n", _GL), ("n_anomaly", _GL), ("sum_error_c", _GD),
+        ("sum_absolute_error_c", _GD), ("sum_squared_error_c2", _GD),
+    ])),
+    "agg_rain_skill": T.StructType(_gold_fields([
+        ("city_id", _GS), ("target_local_date", _GDATE), ("lead_bucket_h", _GI), ("probability_bin_pct", _GI),
+        ("n", _GL), ("n_rain", _GL), ("sum_probability", _GD), ("sum_brier", _GD),
+    ])),
 }
