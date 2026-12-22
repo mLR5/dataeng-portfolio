@@ -153,3 +153,24 @@ show("Gold coverage gate (observed / expected hours over each city's span) per r
            round(100.0 * count(*) filter (where hour_utc >= timestamptz '2026-06-01')
                  / (epoch(max(hour_utc) - greatest(min(hour_utc), timestamptz '2026-06-01')) / 3600 + 1), 2) as since_june_pct
     from cov group by 1, 2 order by 2, 1""")
+
+print("\n######## T6. COVERAGE GATE ON THE LAST 30 DAYS (GOLD 2.2.0)")
+con.execute("""create table rolling as
+    with last as (select city_id, max(hour_utc) as h1, min(hour_utc) as h0 from truth_new group by 1),
+         ends as (select l.city_id, l.h1 - to_days(d.d::int) as e, l.h0 from last l, range(0, 200) d(d)
+                  where l.h1 - to_days(d.d::int) - interval 30 day > l.h0)
+    select e.city_id, e.e, count(t.hour_utc) as n, 100.0 * count(t.hour_utc) / 720 as pct
+    from ends e left join truth_new t on t.city_id = e.city_id
+     and t.hour_utc > e.e - interval 30 day and t.hour_utc <= e.e group by 1, 2""")
+show("30-day coverage: today, then the distribution of every daily gate of the last 200 days", """
+    select city_id, round(arg_max(pct, e), 2) as today_pct, count(*) as gates, round(min(pct), 2) as min_pct,
+           round(quantile_cont(pct, 0.05), 2) as p05_pct, sum((pct < 98)::int) as gates_below_98,
+           strftime(max(e) filter (where pct < 98), '%Y-%m-%d') as last_below_98
+    from rolling group by 1 order by 1""")
+show("17 August incident, containing slot", """
+    select city_id, strftime(hour_utc, '%m-%d %H') as slot_utc, t from truth_new
+    where hour_utc between timestamptz '2026-08-17 02:00' and timestamptz '2026-08-17 18:00' order by 1, 2""")
+show("responses of the incident whose nearest hourly slots are anomalous too", """
+    select city_id, strftime(collected_at_utc, '%m-%d %H:%M') as collected, min(temperature_c) as t_min,
+           max(temperature_c) as t_max from fc where lead_time_hours > 0 and lead_time_hours <= 6
+     and collected_at_utc between timestamptz '2026-08-17 03:30' and timestamptz '2026-08-17 18:30' group by 1, 2 order by 1, 2""")
