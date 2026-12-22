@@ -279,6 +279,14 @@ Quatre pages, chacune déduite d'un usage que les données permettent réellemen
    quotidiennes, la rose des vents et la révision des prévisions, envisagées au § 6, ne
    sont pas dans cette première version.
 
+**Vérification du premier build 2.2.0** (22 décembre 2026, complet) : 57 contrôles
+réussis, aucun échec
+([eda/gold-verify-2.2.0-2026-12-22.txt](eda/gold-verify-2.2.0-2026-12-22.txt)).
+Collectes et prévisions sont identiques à la 2.1.0. Hors incident, la MAE vaut
+0,72 °C à 0–6 h et 1,21 °C à 48–72 h. En contrepartie, les observations passent de
+17 471 à 16 348, car deux réponses du même créneau n'en font plus qu'une. Les erreurs
+quotidiennes passent de 48 756 à 25 870, car elles exigent des journées complètes.
+
 ## Relancer l'analyse
 
 Pousser une modification de `.github/profile/gold_eda.py` sur la branche de
