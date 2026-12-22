@@ -1,0 +1,25 @@
+model Model
+	culture: fr-FR
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	discourageImplicitMeasures
+	sourceQueryCulture: fr-FR
+
+	annotation __PBI_TimeIntelligenceEnabled = 0
+
+	annotation PBI_QueryOrder = ["Hôte", "Chemin HTTP", "Catalogue", "Schéma", "Gold", "Ville", "Calendrier", "Condition", "Échéance", "Climat quotidien", "Observation horaire", "Erreur de température", "Calibration de la pluie", "Météo actuelle", "Prévision horaire", "Prévision quotidienne", "Collecte", "Collecte par ville"]
+
+ref table Ville
+ref table Calendrier
+ref table Condition
+ref table 'Échéance'
+ref table 'Climat quotidien'
+ref table 'Observation horaire'
+ref table 'Erreur de température'
+ref table 'Calibration de la pluie'
+ref table 'Météo actuelle'
+ref table 'Prévision horaire'
+ref table 'Prévision quotidienne'
+ref table Collecte
+ref table 'Collecte par ville'
+
+ref cultureInfo fr-FR

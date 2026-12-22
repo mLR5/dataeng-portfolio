@@ -231,10 +231,17 @@ def main(argv=None):
                   "validation_root": validation_root, "reference_root": validation_root + "/reference",
                   "incremental_root": validation_root + "/incremental", "cut_date": args.cut_date,
                   "operation": "validation"}
+        catalog = re.sub(r"[^a-z0-9_]", "_", (args.project_name + "_" + args.environment).lower())
+        # Throwaway schema: created and dropped by the validation notebook.
+        params["uc_schema"] = catalog + ".gold_validation_" + re.sub(r"[^a-z0-9_]", "_", args.run_tag.lower())
+        # Power BI needs a SQL warehouse: report whether one exists (read-only).
+        warehouses = client.request("GET", "/api/2.0/sql/warehouses").get("warehouses", [])
+        report["sql_warehouses"] = [{key: w.get(key) for key in (
+            "name", "cluster_size", "auto_stop_mins", "enable_serverless_compute", "state")} for w in warehouses]
         if args.production:
             report["production_run"] = client.production_run("silver-weatherapi", args.timeout_seconds)
-            params.update(operation="production_verify", production_root=root + "/gold/weatherapi_v2_1",
-                          uc_schema=re.sub(r"[^a-z0-9_]", "_", (args.project_name + "_" + args.environment).lower()) + ".gold")
+            params.update(operation="production_verify", production_root=root + "/gold/weatherapi_v2_2",
+                          uc_schema=catalog + ".gold")
         report["validation"] = client.submit_validation(folder, params, args.run_tag, args.timeout_seconds)
         report["success"] = True
     except Exception as error:

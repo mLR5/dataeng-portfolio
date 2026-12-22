@@ -32,6 +32,12 @@ variable "databricks_alert_emails" {
   default     = []
 }
 
+variable "databricks_reader_principals" {
+  description = "Databricks users or groups allowed to read the catalog, for Power BI (GitHub variable DATABRICKS_READER_PRINCIPALS)."
+  type        = list(string)
+  default     = []
+}
+
 # Deployment service principal, also the owner of the job and its Unity Catalog grants.
 variable "databricks_client_id" {
   type      = string
@@ -52,8 +58,9 @@ variable "databricks_tenant_id" {
 }
 
 # gold_root: each GOLD_VERSION needs its own root; the contract forbids mixing versions.
-# 2.1.0 (dim_city versions from registry changes only) writes gold/weatherapi_v2_1;
-# gold/weatherapi (1.0.0) and gold/weatherapi_v2 (2.0.0) stay on storage.
+# 2.2.0 (observations in the hourly slot containing them) writes gold/weatherapi_v2_2;
+# gold/weatherapi (1.0.0), gold/weatherapi_v2 (2.0.0) and gold/weatherapi_v2_1 (2.1.0)
+# stay on storage.
 locals {
   databricks_count = var.databricks_enabled ? 1 : 0
   # Metastore-level names are shared by every workspace of the region.
@@ -67,7 +74,7 @@ locals {
   databricks_url      = var.databricks_enabled ? "https://${azapi_resource.databricks_workspace[0].output.properties.workspaceUrl}" : null
   bronze_root         = "abfss://bronze@${module.storage.name}.dfs.core.windows.net"
   silver_root         = "${local.datalake_root}/${var.databricks_silver_path}"
-  gold_root           = "${local.datalake_root}/gold/weatherapi_v2_1"
+  gold_root           = "${local.datalake_root}/gold/weatherapi_v2_2"
   silver_notebook_dir = "/Shared/weather-silver"
   silver_notebooks = var.databricks_enabled ? toset([
     "silver_rules", "silver_bronze_contract", "silver_contract", "silver_cities", "silver_quality",
@@ -76,7 +83,8 @@ locals {
   ]) : toset([])
   # Shared folder: Gold loads the deployed Silver reader with a relative %run.
   gold_notebooks = var.databricks_enabled ? toset([
-    "gold_contract", "gold_dimensions", "gold_forecasts", "gold_pipeline", "gold_build",
+    "gold_contract", "gold_dimensions", "gold_forecasts", "gold_pipeline", "gold_dashboard",
+    "gold_build",
   ]) : toset([])
 }
 
@@ -278,6 +286,14 @@ resource "databricks_grants" "catalog" {
   grant {
     principal  = var.databricks_client_id
     privileges = ["CREATE_TABLE", "MODIFY", "SELECT", "USE_CATALOG", "USE_SCHEMA"]
+  }
+  # Read-only access of the report authors: tables and views, never the storage.
+  dynamic "grant" {
+    for_each = toset(var.databricks_reader_principals)
+    content {
+      principal  = grant.value
+      privileges = ["SELECT", "USE_CATALOG", "USE_SCHEMA"]
+    }
   }
 }
 

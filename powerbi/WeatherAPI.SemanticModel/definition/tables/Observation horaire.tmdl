@@ -1,0 +1,83 @@
+/// Une observation par ville et heure UTC, avec l'heure locale.
+table 'Observation horaire'
+	lineageTag: 9945fe5f-f80f-550f-91d6-36e333e79485
+
+	measure 'Température observée (°C)' = CALCULATE ( AVERAGE ( 'Observation horaire'[Température] ), 'Observation horaire'[Anomalie] = FALSE () )
+		formatString: 0
+		lineageTag: 078b71a2-7a06-5fa0-991d-eb8f7d03787b
+
+	/// Part des heures observées par catégorie de condition.
+	measure 'Part des heures' =
+			DIVIDE (
+				COUNTROWS ( 'Observation horaire' ),
+				CALCULATE ( COUNTROWS ( 'Observation horaire' ), REMOVEFILTERS ( 'Condition' ) )
+			)
+		formatString: 0.0 %
+		lineageTag: 2d1a3e65-e253-5128-85bd-de3d4664704d
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 5b0cf653-2e30-59d2-a55a-8ddf6c62ac89
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Date locale'
+		dataType: dateTime
+		isHidden
+		formatString: Short Date
+		lineageTag: cbcafef3-7f48-571a-86c1-86bf8a274762
+		summarizeBy: none
+		sourceColumn: local_date
+
+		annotation SummarizationSetBy = User
+
+	column 'Heure locale'
+		dataType: int64
+		formatString: 0
+		lineageTag: 5d0744e6-d9cb-5576-bc7d-45ce8b0e31aa
+		summarizeBy: none
+		sourceColumn: local_hour
+
+		annotation SummarizationSetBy = User
+
+	column Anomalie
+		dataType: boolean
+		lineageTag: 9b5f7ea4-c74b-5c83-a3d7-c990f60411fe
+		summarizeBy: none
+		sourceColumn: is_anomaly
+
+		annotation SummarizationSetBy = User
+
+	column 'Température'
+		dataType: double
+		isHidden
+		lineageTag: d1e89611-64e3-5fe9-99dd-ec9c0ed3cb13
+		summarizeBy: none
+		sourceColumn: temperature_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Clé condition'
+		dataType: int64
+		isHidden
+		lineageTag: 3b14a968-fcad-584b-beb9-f89cfa08eecf
+		summarizeBy: none
+		sourceColumn: Clé condition
+
+		annotation SummarizationSetBy = User
+
+	partition 'Observation horaire' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "fact_observation_hourly"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "local_date", "local_hour", "is_anomaly", "temperature_c", "condition_code", "is_day"}),
+					#"Clé condition" = Table.AddColumn(Colonnes, "Clé condition", each if [condition_code] = null or [is_day] = null then null else [condition_code] * 10 + (if [is_day] then 1 else 0), Int64.Type),
+					Types = Table.TransformColumnTypes(#"Clé condition", {{"local_date", type date}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

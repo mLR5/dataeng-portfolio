@@ -1,0 +1,154 @@
+/// Dernière observation publiée de chaque ville.
+table 'Météo actuelle'
+	lineageTag: a99c2c46-602b-5d84-90e4-2eba3fe8b44b
+
+	measure 'Température actuelle' = MAX ( 'Météo actuelle'[T] )
+		formatString: 0.0" °C"
+		lineageTag: 9472467e-b9ab-527c-832b-166721557001
+
+	measure 'Température ressentie' = MAX ( 'Météo actuelle'[Ressenti] )
+		formatString: 0.0" °C"
+		lineageTag: 72cc6ee1-3635-5715-afe8-4c292487cc62
+
+	measure 'Humidité actuelle' = MAX ( 'Météo actuelle'[Humidité] )
+		formatString: 0" %"
+		lineageTag: 68aac4b7-818e-5eb6-bf9b-669956a38210
+
+	measure 'Vent actuel' = MAX ( 'Météo actuelle'[Vent] )
+		formatString: 0" km/h"
+		lineageTag: 4bdf17e9-e65b-5211-8190-e13fcce8c68a
+
+	measure 'Rafales actuelles' = MAX ( 'Météo actuelle'[Rafales] )
+		formatString: 0" km/h"
+		lineageTag: d828de13-2e1a-5c94-b449-9df9e85d4c7a
+
+	measure 'Indice UV' = MAX ( 'Météo actuelle'[UV] )
+		formatString: 0.0
+		lineageTag: 02d1348f-3925-515f-b6e9-915196288945
+
+	/// Écart entre l'observation et l'actualisation du rapport. La plus ancienne des villes affichées.
+	measure 'Âge de l''observation (h)' = DATEDIFF ( MIN ( 'Météo actuelle'[Observée à (UTC)] ), MAX ( 'Météo actuelle'[Actualisé à (UTC)] ), MINUTE ) / 60
+		formatString: 0.0
+		lineageTag: 2ed74a5b-2a0f-5faa-8363-347b22a40eaf
+
+	/// Le pipeline charge une fois par jour : au-delà de 26 h, une exécution a manqué.
+	measure 'État des données' =
+			VAR Age = [Âge de l'observation (h)]
+			RETURN
+				SWITCH (
+					TRUE (),
+					ISBLANK ( Age ), "Aucune donnée",
+					Age > 26, "En retard : " & FORMAT ( Age, "0" ) & " h",
+					"À jour : " & FORMAT ( Age, "0" ) & " h"
+				)
+		lineageTag: 27066425-36e5-51f9-8640-66dcf0ee4a9d
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 10f37a03-c356-5b79-8e60-fd3fc0f60e24
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Condition actuelle'
+		dataType: string
+		lineageTag: 7ddd1b85-3c4e-5438-9f27-66989e31beff
+		summarizeBy: none
+		sourceColumn: condition_label_fr
+
+		annotation SummarizationSetBy = User
+
+	column 'Observée à (heure locale)'
+		dataType: dateTime
+		formatString: dd/mm hh:nn
+		lineageTag: 61723528-3e06-55e9-bf08-32546e5f2dae
+		summarizeBy: none
+		sourceColumn: observed_at_local
+
+		annotation SummarizationSetBy = User
+
+	column 'Actualisé à (UTC)'
+		dataType: dateTime
+		formatString: dd/mm/yyyy hh:nn
+		lineageTag: b75c55fd-7bcf-56c8-ae71-4ae2297c6e93
+		summarizeBy: none
+		sourceColumn: as_of_utc
+
+		annotation SummarizationSetBy = User
+
+	column 'Observée à (UTC)'
+		dataType: dateTime
+		isHidden
+		lineageTag: fb5ece42-35a1-5b4c-baea-2d11a8b70900
+		summarizeBy: none
+		sourceColumn: observed_at_utc
+
+		annotation SummarizationSetBy = User
+
+	column T
+		dataType: double
+		isHidden
+		lineageTag: 5a66d524-71b6-5ca6-b4be-ba3b38253927
+		summarizeBy: none
+		sourceColumn: temperature_c
+
+		annotation SummarizationSetBy = User
+
+	column Ressenti
+		dataType: double
+		isHidden
+		lineageTag: 758c00c3-2a0d-5290-aa3a-bc6acc4f28f6
+		summarizeBy: none
+		sourceColumn: feels_like_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Humidité'
+		dataType: int64
+		isHidden
+		lineageTag: f12a1b13-a816-5e82-924c-3239c94fd2ea
+		summarizeBy: none
+		sourceColumn: humidity_pct
+
+		annotation SummarizationSetBy = User
+
+	column Vent
+		dataType: double
+		isHidden
+		lineageTag: c86ca117-3251-5309-a99d-9d4a9f042e50
+		summarizeBy: none
+		sourceColumn: wind_kph
+
+		annotation SummarizationSetBy = User
+
+	column Rafales
+		dataType: double
+		isHidden
+		lineageTag: cf7ee8f2-0aa8-568a-91c9-c624b922eb7f
+		summarizeBy: none
+		sourceColumn: wind_gust_kph
+
+		annotation SummarizationSetBy = User
+
+	column UV
+		dataType: double
+		isHidden
+		lineageTag: 0d21ed48-52ec-55c8-86a6-fe1de1e0e09c
+		summarizeBy: none
+		sourceColumn: uv_index
+
+		annotation SummarizationSetBy = User
+
+	partition 'Météo actuelle' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "v_current_weather"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "condition_label_fr", "observed_at_local", "as_of_utc", "observed_at_utc", "temperature_c", "feels_like_c", "humidity_pct", "wind_kph", "wind_gust_kph", "uv_index"}),
+					Types = Table.TransformColumnTypes(Colonnes, {{"observed_at_local", type datetime}, {"as_of_utc", type datetime}, {"observed_at_utc", type datetime}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

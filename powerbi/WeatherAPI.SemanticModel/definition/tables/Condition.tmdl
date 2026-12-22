@@ -1,0 +1,43 @@
+/// Conditions météo du fournisseur, regroupées en catégories.
+table Condition
+	lineageTag: 727d0ece-2f9c-5410-9e06-8a94c51cb853
+
+	column 'Clé condition'
+		dataType: int64
+		isHidden
+		isKey
+		lineageTag: 891aa0aa-445b-5de7-bb6d-aeacc28d647c
+		summarizeBy: none
+		sourceColumn: Clé condition
+
+		annotation SummarizationSetBy = User
+
+	column Condition
+		dataType: string
+		lineageTag: 6168d38b-e52c-5533-8203-1e916d0692d9
+		summarizeBy: none
+		sourceColumn: label_fr
+
+		annotation SummarizationSetBy = User
+
+	column 'Catégorie'
+		dataType: string
+		lineageTag: b711ab8d-e994-525e-96e4-94a5e524f5c7
+		summarizeBy: none
+		sourceColumn: Catégorie
+
+		annotation SummarizationSetBy = User
+
+	partition Condition = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "dim_condition"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"label_fr", "condition_code", "is_day", "category"}),
+					#"Clé condition" = Table.AddColumn(Colonnes, "Clé condition", each [condition_code] * 10 + (if [is_day] then 1 else 0), Int64.Type),
+					Libellés = [clear = "Dégagé", cloud = "Nuageux", fog = "Brouillard", rain = "Pluie", snow = "Neige", sleet = "Neige fondue", thunder = "Orage", unknown = "Non classé"],
+					Catégorie = Table.AddColumn(#"Clé condition", "Catégorie", each Record.FieldOrDefault(Libellés, [category], [category]), type text)
+				in
+					Catégorie
+
+	annotation PBI_ResultType = Table

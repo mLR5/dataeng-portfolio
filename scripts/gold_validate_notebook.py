@@ -7,7 +7,7 @@
 # MAGIC Les cinq tables Silver sont figées une fois ; la production reste en lecture.
 
 # COMMAND ----------
-# MAGIC %run ./gold_pipeline
+# MAGIC %run ./gold_dashboard
 # COMMAND ----------
 
 for name in ("silver_root", "validation_root", "reference_root", "incremental_root", "cut_date",
@@ -41,8 +41,47 @@ def _gv_physical_versions(spark, root):
     return {name: _version(spark, paths.table(name)) for name in (*GOLD_SCHEMAS, "builds")}
 
 
+def _gv_dashboard_views(spark, uc_schema):
+    """Read every serving view as a client does; counts and cities only."""
+    result = {}
+    for name in ("v_current_weather", "v_latest_forecast_hourly", "v_latest_forecast_daily"):
+        frame = spark.table(_dashboard_qualified(uc_schema, name))
+        result[name] = {"rows": frame.count(), "cities": frame.select("city_id").distinct().count()}
+    if result["v_current_weather"] != {"rows": len(CITIES), "cities": len(CITIES)}:
+        raise AssertionError("v_current_weather must hold one row per registry city")
+    return result
+
+
+def validate_gold_dashboards(spark, *, reference, incremental, uc_schema):
+    """Aggregates equal from both roots; views pinned by version in a throwaway schema."""
+    if not _UC_SCHEMA.fullmatch(uc_schema) or ".gold_validation_" not in uc_schema:
+        raise ValueError("Dashboard validation requires an isolated gold_validation_ schema")
+    catalog, schema = uc_schema.split(".")
+    if spark.sql(f"SHOW SCHEMAS IN `{catalog}` LIKE '{schema}'").count():
+        raise ValueError("Dashboard validation requires a fresh schema")
+    spark.sql(f"CREATE SCHEMA `{catalog}`.`{schema}`")
+    try:
+        register_gold_tables(spark, GoldPaths(reference), uc_schema)
+        published = run_gold_dashboard(spark, gold_root=reference, uc_schema=uc_schema)
+        views = _gv_dashboard_views(spark, uc_schema)
+        replay = run_gold_dashboard(spark, gold_root=reference, uc_schema=uc_schema)
+        if replay["changed"]:
+            raise AssertionError("Dashboard replay unexpectedly published again")
+    finally:
+        # Only external definitions and views of this run's own schema; files stay.
+        spark.sql(f"DROP SCHEMA `{catalog}`.`{schema}` CASCADE")
+    run_gold_dashboard(spark, gold_root=incremental)
+    plans = [gold_dashboard_read_plan(spark, root)["aggregates"] for root in (reference, incremental)]
+    for name in DASHBOARD_SCHEMAS:
+        expected, actual = (spark.read.format("delta").option("versionAsOf", plan[name]["version"])
+                            .load(plan[name]["path"]) for plan in plans)
+        if expected.exceptAll(actual).limit(1).count() or actual.exceptAll(expected).limit(1).count():
+            raise AssertionError(f"Full and incremental dashboard aggregates differ: {name}")
+    return {"row_counts": published["row_counts"], "views": views}
+
+
 def validate_gold_history(spark, *, silver_root, validation_root, reference_root,
-                          incremental_root, cut_date=""):
+                          incremental_root, cut_date="", uc_schema=""):
     source, validation, reference, incremental = _gv_roots(
         silver_root, validation_root, reference_root, incremental_root)
     smoke = validation + "/smoke"
@@ -150,8 +189,10 @@ def validate_gold_history(spark, *, silver_root, validation_root, reference_root
         raise AssertionError("Replay unexpectedly published another Gold build")
     if _gv_physical_versions(spark, incremental) != before:
         raise AssertionError("Replay unexpectedly committed a Gold table or control version")
+    dashboards = (validate_gold_dashboards(spark, reference=reference, incremental=incremental, uc_schema=uc_schema)
+                  if uc_schema else None)
     report = {
-        "status": "passed", "silver_root": source, "frozen_silver_root": snapshot,
+        "status": "passed", "dashboards": dashboards, "silver_root": source, "frozen_silver_root": snapshot,
         "source_count": len(source_ids), "source_versions": source_versions,
         "cut_date": cut_date, "smoke": smoke_report,
         "full": full_report, "incremental_prefix": prefix_report,
@@ -220,10 +261,18 @@ def verify_gold_production(spark, *, silver_root, gold_root, uc_schema=""):
             if not _same_location(location, gold_paths.table(name)):
                 raise AssertionError(f"Production Unity Catalog location differs: {name}")
             registered[name] = f"{uc_schema}.{name}"
+    dashboard = None
+    if uc_schema:
+        dashboard_plan = gold_dashboard_read_plan(spark, gold_paths.root)
+        if dashboard_plan["source_gold_build_id"] != build["build_id"]:
+            raise AssertionError("Dashboards were not published from the latest Gold build")
+        dashboard = {"views": _gv_dashboard_views(spark, uc_schema),
+                     "rows": {name: spark.table(_dashboard_qualified(uc_schema, name)).count()
+                              for name in DASHBOARD_SCHEMAS}}
     report = {"status": "passed", "operation": "production_verify", "build_id": build["build_id"],
               "build_sequence": build["build_sequence"], "source_count": len(ids),
               "pending_complete_sources": len(source_rows) - len(ids), "row_counts": counts,
-              "quality": quality, "metadata": metadata, "registered_tables": registered}
+              "quality": quality, "metadata": metadata, "registered_tables": registered, "dashboard": dashboard}
     _log("GOLD_PRODUCTION_VERIFIED", **report)
     return report
 
@@ -240,5 +289,6 @@ else:
         validation_root=dbutils.widgets.get("validation_root"),
         reference_root=dbutils.widgets.get("reference_root"),
         incremental_root=dbutils.widgets.get("incremental_root"),
-        cut_date=dbutils.widgets.get("cut_date"))
+        cut_date=dbutils.widgets.get("cut_date"),
+        uc_schema=dbutils.widgets.get("uc_schema"))
 dbutils.notebook.exit(json.dumps(validation_report, sort_keys=True, default=str))

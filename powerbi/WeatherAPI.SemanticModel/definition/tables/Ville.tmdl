@@ -1,0 +1,49 @@
+/// Villes suivies (version courante de dim_city).
+table Ville
+	lineageTag: d470dc1b-9957-5980-9c0a-3177273e2edf
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		isKey
+		lineageTag: 253fa03d-3ef6-56d9-8738-80af046ef68e
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column Ville
+		dataType: string
+		lineageTag: 40e5ab1a-00da-5ebb-8cc3-299e6760b125
+		summarizeBy: none
+		sourceColumn: city_name
+
+		annotation SummarizationSetBy = User
+
+	column Pays
+		dataType: string
+		lineageTag: 05b16b7c-17c6-5c55-9d47-8c8f64512ec2
+		summarizeBy: none
+		sourceColumn: country_name
+
+		annotation SummarizationSetBy = User
+
+	column 'Fuseau horaire'
+		dataType: string
+		lineageTag: 294c21d9-4a38-5696-9541-424217e9a5c7
+		summarizeBy: none
+		sourceColumn: timezone
+
+		annotation SummarizationSetBy = User
+
+	partition Ville = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "dim_city"]}[Data],
+					Lignes = Table.SelectRows(Table_Gold, each [is_current] = true),
+					Colonnes = Table.SelectColumns(Lignes, {"city_id", "city_name", "country_name", "timezone"})
+				in
+					Colonnes
+
+	annotation PBI_ResultType = Table

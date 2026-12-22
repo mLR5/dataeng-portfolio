@@ -1,0 +1,162 @@
+/// Une ligne par ville et date locale. Les heures d'incident fournisseur sont exclues des statistiques.
+table 'Climat quotidien'
+	lineageTag: 63a032f1-da68-5c9f-8bb9-9b4e08e9a7db
+
+	/// Moyenne des heures observées, hors incidents.
+	measure 'Température moyenne' =
+			DIVIDE (
+				SUMX ( 'Climat quotidien', 'Climat quotidien'[Température moy] * 'Climat quotidien'[Heures de température] ),
+				SUM ( 'Climat quotidien'[Heures de température] )
+			)
+		formatString: 0.0" °C"
+		lineageTag: f54fc3b9-ec9e-56cb-9d12-09de91a9c3c8
+
+	measure 'Température minimale' = MIN ( 'Climat quotidien'[Température min] )
+		formatString: 0.0" °C"
+		lineageTag: 9e41e59b-f356-5019-afbd-00928b623536
+
+	measure 'Température maximale' = MAX ( 'Climat quotidien'[Température max] )
+		formatString: 0.0" °C"
+		lineageTag: a3606a8b-3852-571e-aa91-4b84a82408e6
+
+	/// Jours-ville. Une heure manquante peut cacher un dépassement.
+	measure 'Jours de 30 °C et plus' = COUNTROWS ( FILTER ( 'Climat quotidien', 'Climat quotidien'[Température max] >= 30 ) ) + 0
+		formatString: #,0
+		lineageTag: e2e996ad-13ea-5f31-9c05-4302d8ef2248
+
+	/// Jours-ville avec un minimum sous 0 °C.
+	measure 'Jours de gel' = COUNTROWS ( FILTER ( 'Climat quotidien', NOT ISBLANK ( 'Climat quotidien'[Température min] ) && 'Climat quotidien'[Température min] < 0 ) ) + 0
+		formatString: #,0
+		lineageTag: 71d607f0-d87e-585b-9c61-932e84a6be2d
+
+	/// Jours-ville.
+	measure 'Jours de rafales de 60 km/h et plus' = COUNTROWS ( FILTER ( 'Climat quotidien', 'Climat quotidien'[Rafale max] >= 60 ) ) + 0
+		formatString: #,0
+		lineageTag: f5329f0c-fabc-5f21-940e-44ef6c690eb7
+
+	/// Somme des valeurs relevées à chaque heure. Ce n'est pas un cumul de pluviomètre.
+	measure 'Pluie échantillonnée' = SUM ( 'Climat quotidien'[Pluie] )
+		formatString: #,0.0" mm"
+		lineageTag: 1e60fd9c-72d6-5315-88da-9681b4f51cf5
+
+	/// Créneaux horaires avec une observation. Le fournisseur saute parfois un créneau.
+	measure 'Couverture des créneaux' = DIVIDE ( SUM ( 'Climat quotidien'[Heures observées] ), SUM ( 'Climat quotidien'[Heures attendues] ) )
+		formatString: 0.0 %
+		lineageTag: 94cae8de-ac26-5258-9d2b-0bc9fc23816d
+
+	/// Heures d'un incident fournisseur recensé, exclues des statistiques.
+	measure 'Heures en anomalie (total)' = SUM ( 'Climat quotidien'[Heures en anomalie] ) + 0
+		formatString: #,0
+		lineageTag: c24e7cbd-1dc3-5e34-a14d-3ffacf838451
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 2bc6752f-7774-52a4-862b-1e9c0373a06c
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Date locale'
+		dataType: dateTime
+		isHidden
+		formatString: Short Date
+		lineageTag: 1e2726c8-369c-506b-aa12-6ee0e554393f
+		summarizeBy: none
+		sourceColumn: local_date
+
+		annotation SummarizationSetBy = User
+
+	column 'Heures attendues'
+		dataType: int64
+		isHidden
+		lineageTag: f9f84c98-72c4-5dee-9d1e-7efbf2f1e688
+		summarizeBy: none
+		sourceColumn: expected_hours
+
+		annotation SummarizationSetBy = User
+
+	column 'Heures observées'
+		dataType: int64
+		isHidden
+		lineageTag: cc864f3a-5764-5773-9c7c-b57f357f15ae
+		summarizeBy: none
+		sourceColumn: observed_hours
+
+		annotation SummarizationSetBy = User
+
+	column 'Heures en anomalie'
+		dataType: int64
+		isHidden
+		lineageTag: 92bf74be-ea35-50f8-9c79-f9402e09277c
+		summarizeBy: none
+		sourceColumn: anomaly_hours
+
+		annotation SummarizationSetBy = User
+
+	column 'Heures de température'
+		dataType: int64
+		isHidden
+		lineageTag: 8b50a51d-72f6-5c9b-a531-c5d652d320a9
+		summarizeBy: none
+		sourceColumn: temperature_observed_hours
+
+		annotation SummarizationSetBy = User
+
+	column 'Température min'
+		dataType: double
+		isHidden
+		lineageTag: 805df0b0-446b-5324-befb-dadb4fed69bf
+		summarizeBy: none
+		sourceColumn: temperature_min_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Température max'
+		dataType: double
+		isHidden
+		lineageTag: 34dda11a-1228-5a86-aaed-ce47d44f3d80
+		summarizeBy: none
+		sourceColumn: temperature_max_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Température moy'
+		dataType: double
+		isHidden
+		lineageTag: 9ff49474-b2c6-592d-b3c3-e0b4eb586836
+		summarizeBy: none
+		sourceColumn: temperature_avg_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Rafale max'
+		dataType: double
+		isHidden
+		lineageTag: 323dc8f1-4e94-5a2a-8c36-bdd3491458a5
+		summarizeBy: none
+		sourceColumn: wind_gust_max_kph
+
+		annotation SummarizationSetBy = User
+
+	column Pluie
+		dataType: double
+		isHidden
+		lineageTag: 9fd93a71-6544-5e8b-9c3f-8029f9fc9849
+		summarizeBy: none
+		sourceColumn: precipitation_total_mm
+
+		annotation SummarizationSetBy = User
+
+	partition 'Climat quotidien' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "agg_city_daily"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "local_date", "expected_hours", "observed_hours", "anomaly_hours", "temperature_observed_hours", "temperature_min_c", "temperature_max_c", "temperature_avg_c", "wind_gust_max_kph", "precipitation_total_mm"}),
+					Types = Table.TransformColumnTypes(Colonnes, {{"local_date", type date}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

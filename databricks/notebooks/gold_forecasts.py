@@ -32,6 +32,7 @@ def _gold_daily_observed_truth(observations, cities):
     observed = observations.groupBy("city_id", "local_date").agg(
         F.countDistinct("hour_utc").alias("observed_hours"),
         F.count("temperature_c").alias("temperature_hours"),
+        F.max("is_anomaly").alias("_observation_anomaly"),
         F.min("temperature_c").alias("observed_temperature_min_c"),
         F.max("temperature_c").alias("observed_temperature_max_c"),
         F.array_sort(F.collect_list("temperature_c")).alias("_temperatures"),
@@ -73,12 +74,15 @@ def gold_hourly_errors(hourly, observations):
         "city_id", F.col("hour_utc").alias("target_hour_utc"),
         F.col("ingestion_id").alias("observation_ingestion_id"), "observed_at_utc",
         F.col("temperature_c").alias("observed_temperature_c"),
+        F.col("is_anomaly").alias("_observation_anomaly"),
     )
     hourly_error = (hourly.withColumnRenamed("temperature_c", "forecast_temperature_c")
                     .join(truth, ["city_id", "target_hour_utc"], "inner")
                     .withColumn("temperature_error_c", F.col("forecast_temperature_c") - F.col("observed_temperature_c"))
                     .withColumn("absolute_temperature_error_c", F.abs("temperature_error_c"))
-                    .withColumn("squared_temperature_error_c", F.pow("temperature_error_c", 2)))
+                    .withColumn("squared_temperature_error_c", F.pow("temperature_error_c", 2))
+                    .withColumn("is_anomaly", F.col("_observation_anomaly")
+                                | gold_is_anomaly(F.col("city_id"), F.col("issued_at_utc"))))
     return _gf_project(hourly_error, "fact_forecast_hourly_error")
 
 
@@ -94,6 +98,8 @@ def gold_daily_errors(daily, observations, cities):
         daily_error = daily_error.withColumn(
             f"temperature_{metric}_error_c",
             F.col(f"forecast_temperature_{metric}_c") - F.col(f"observed_temperature_{metric}_c"))
+    daily_error = daily_error.withColumn("is_anomaly", F.col("_observation_anomaly")
+                                         | gold_is_anomaly(F.col("city_id"), F.col("issued_at_utc")))
     return _gf_project(daily_error, "fact_forecast_daily_error")
 
 

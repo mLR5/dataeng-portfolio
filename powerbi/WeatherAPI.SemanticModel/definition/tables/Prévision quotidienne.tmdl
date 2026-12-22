@@ -1,0 +1,122 @@
+/// Dernière prévision de chaque jour à venir.
+table 'Prévision quotidienne'
+	lineageTag: 6c3cc725-ba52-536c-9f47-6f339e5416f2
+
+	measure 'Minimum prévu' = MIN ( 'Prévision quotidienne'[Min] )
+		formatString: 0.0" °C"
+		lineageTag: ed0e4a8c-09c4-5d53-9f1f-db765482dd8d
+
+	measure 'Maximum prévu' = MAX ( 'Prévision quotidienne'[Max] )
+		formatString: 0.0" °C"
+		lineageTag: aae00da2-7197-5afe-892f-10ba1c6a24d7
+
+	measure 'Risque de pluie du jour' = MAX ( 'Prévision quotidienne'[Probabilité de pluie] )
+		formatString: 0" %"
+		lineageTag: 9d15f887-c36c-5a44-9a17-f3375c591639
+
+	measure 'Cumul de pluie prévu' = SUM ( 'Prévision quotidienne'[Pluie] )
+		formatString: #,0.0" mm"
+		lineageTag: 262ef14b-f9b1-5f91-800e-ba04ec3a1e89
+
+	measure 'Vent maximal prévu' = MAX ( 'Prévision quotidienne'[Vent max] )
+		formatString: 0" km/h"
+		lineageTag: fa7b6685-2ce6-5291-8669-7e6c274bb4b1
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 606164a1-ac8e-557c-b1a2-d50339bc08a7
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column Jour
+		dataType: dateTime
+		formatString: ddd dd/mm
+		lineageTag: dc43d433-7561-5d21-9292-dbfad5ece562
+		summarizeBy: none
+		sourceColumn: target_local_date
+
+		annotation SummarizationSetBy = User
+
+	column 'Condition prévue'
+		dataType: string
+		lineageTag: f424f0ff-ffd2-5508-9de0-a35c56f37892
+		summarizeBy: none
+		sourceColumn: condition_label_fr
+
+		annotation SummarizationSetBy = User
+
+	column Min
+		dataType: double
+		isHidden
+		lineageTag: c2954651-9896-5131-830d-5f5734ccb4c8
+		summarizeBy: none
+		sourceColumn: temperature_min_c
+
+		annotation SummarizationSetBy = User
+
+	column Max
+		dataType: double
+		isHidden
+		lineageTag: 7ecfc101-f929-5c4c-b48d-b81e27d9b497
+		summarizeBy: none
+		sourceColumn: temperature_max_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Probabilité de pluie'
+		dataType: double
+		isHidden
+		lineageTag: 017896c4-68fd-5be0-a9ae-83e2ca7d3e8b
+		summarizeBy: none
+		sourceColumn: chance_of_rain_pct
+
+		annotation SummarizationSetBy = User
+
+	column Pluie
+		dataType: double
+		isHidden
+		lineageTag: c323f309-bf73-5bec-b40f-d521e7fb8270
+		summarizeBy: none
+		sourceColumn: precipitation_total_mm
+
+		annotation SummarizationSetBy = User
+
+	column 'Vent max'
+		dataType: double
+		isHidden
+		lineageTag: 8a2b708c-cbf3-51e6-a0a4-c9f9040811b0
+		summarizeBy: none
+		sourceColumn: wind_max_kph
+
+		annotation SummarizationSetBy = User
+
+	column 'Lever du soleil'
+		dataType: string
+		lineageTag: 2bf16058-658c-5860-b21f-e16cc3896296
+		summarizeBy: none
+		sourceColumn: sunrise_local
+
+		annotation SummarizationSetBy = User
+
+	column 'Coucher du soleil'
+		dataType: string
+		lineageTag: e7074fe1-dbf8-5e9f-8753-6551d26ffdeb
+		summarizeBy: none
+		sourceColumn: sunset_local
+
+		annotation SummarizationSetBy = User
+
+	partition 'Prévision quotidienne' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "v_latest_forecast_daily"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "target_local_date", "condition_label_fr", "temperature_min_c", "temperature_max_c", "chance_of_rain_pct", "precipitation_total_mm", "wind_max_kph", "sunrise_local", "sunset_local"}),
+					Types = Table.TransformColumnTypes(Colonnes, {{"target_local_date", type date}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

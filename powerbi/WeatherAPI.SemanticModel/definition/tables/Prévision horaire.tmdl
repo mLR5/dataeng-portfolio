@@ -1,0 +1,69 @@
+/// Dernière prévision de chaque heure à venir.
+table 'Prévision horaire'
+	lineageTag: ad8b68b7-8b4a-55cb-b4ef-06f979cee452
+
+	measure 'Température prévue' = AVERAGE ( 'Prévision horaire'[T] )
+		formatString: 0.0" °C"
+		lineageTag: a68d4425-f2fb-5be9-9185-1c9b5220d6a3
+
+	/// Probabilité du fournisseur ; il sous-estime le risque entre 20 et 60 %.
+	measure 'Pluie prévue (probabilité)' = AVERAGE ( 'Prévision horaire'[Probabilité de pluie] )
+		formatString: 0" %"
+		lineageTag: dd91c1cd-2c2c-5526-bf26-6a21b9b80f0b
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 57d6473f-35fd-57ac-b3d6-76f790e429ed
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Heure visée (locale)'
+		dataType: dateTime
+		formatString: ddd dd hh\h
+		lineageTag: 7e26a41c-de6a-5209-848f-0b6981274922
+		summarizeBy: none
+		sourceColumn: target_hour_local
+
+		annotation SummarizationSetBy = User
+
+	column 'Émise à (locale)'
+		dataType: dateTime
+		formatString: dd/mm hh:nn
+		lineageTag: 98ddd95d-bb67-5f20-9553-f6071de6508a
+		summarizeBy: none
+		sourceColumn: issued_at_local
+
+		annotation SummarizationSetBy = User
+
+	column T
+		dataType: double
+		isHidden
+		lineageTag: 15bac517-c7cf-57dc-8529-e0963e7c4456
+		summarizeBy: none
+		sourceColumn: temperature_c
+
+		annotation SummarizationSetBy = User
+
+	column 'Probabilité de pluie'
+		dataType: double
+		isHidden
+		lineageTag: 55d508ae-e7b7-569a-9c70-e674af1c20e9
+		summarizeBy: none
+		sourceColumn: chance_of_rain_pct
+
+		annotation SummarizationSetBy = User
+
+	partition 'Prévision horaire' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "v_latest_forecast_hourly"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "target_hour_local", "issued_at_local", "temperature_c", "chance_of_rain_pct"}),
+					Types = Table.TransformColumnTypes(Colonnes, {{"target_hour_local", type datetime}, {"issued_at_local", type datetime}})
+				in
+					Types
+
+	annotation PBI_ResultType = Table

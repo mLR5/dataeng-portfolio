@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/gitIntegration/platformProperties/2.0.0/schema.json",
+  "metadata": {
+    "type": "Report",
+    "displayName": "WeatherAPI"
+  },
+  "config": {
+    "version": "2.0",
+    "logicalId": "340676f8-f4de-51b5-8dd5-6c24b3e47158"
+  }
+}

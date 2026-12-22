@@ -1,0 +1,89 @@
+/// Résultat de chaque collecte pour chaque ville.
+table 'Collecte par ville'
+	lineageTag: fda2513f-7efa-524a-aabc-77818ecbc491
+
+	measure 'Collectes en échec' =
+			CALCULATE (
+				COUNTROWS ( 'Collecte par ville' ),
+				'Collecte par ville'[Statut] IN { "collection_failed", "location_rejected" }
+			) + 0
+		formatString: #,0
+		lineageTag: 687bc79f-de06-5cf3-8698-ca2f61d1262a
+
+	/// Collectes avec une observation valide.
+	measure 'Réponses valides' = CALCULATE ( COUNTROWS ( 'Collecte par ville' ), 'Collecte par ville'[Observations valides] > 0 )
+		formatString: #,0
+		lineageTag: 6255054e-a931-50c3-a21f-eba1db6ede72
+
+	measure 'Lignes rejetées' = SUM ( 'Collecte par ville'[Lignes rejetées (source)] ) + 0
+		formatString: #,0
+		lineageTag: f7072ec1-0bc3-51b6-a60b-11f3ef10ef5b
+
+	/// Valeurs hors bornes remplacées par vide en Silver.
+	measure 'Métriques annulées' = SUM ( 'Collecte par ville'[Métriques annulées (source)] ) + 0
+		formatString: #,0
+		lineageTag: 31095fe4-2a1a-5417-96c3-04b505e25862
+
+	column 'Id collecte'
+		dataType: string
+		isHidden
+		lineageTag: c40c1ce5-11e4-5fe1-9e4d-c247a8fa096e
+		summarizeBy: none
+		sourceColumn: ingestion_id
+
+		annotation SummarizationSetBy = User
+
+	column 'Id ville'
+		dataType: string
+		isHidden
+		lineageTag: 5a1c637a-2cf0-5bc2-aaf2-3601c26a1af3
+		summarizeBy: none
+		sourceColumn: city_id
+
+		annotation SummarizationSetBy = User
+
+	column Statut
+		dataType: string
+		lineageTag: 14a36385-d94b-5166-8cab-1b3c7e50644a
+		summarizeBy: none
+		sourceColumn: collection_status
+
+		annotation SummarizationSetBy = User
+
+	column 'Observations valides'
+		dataType: int64
+		isHidden
+		lineageTag: f44b2562-3c90-564c-8ace-be5b59002bb6
+		summarizeBy: none
+		sourceColumn: observation_valid
+
+		annotation SummarizationSetBy = User
+
+	column 'Lignes rejetées (source)'
+		dataType: int64
+		isHidden
+		lineageTag: de2eb4ed-83bb-53eb-9063-db04d614a4e3
+		summarizeBy: none
+		sourceColumn: rejected_rows
+
+		annotation SummarizationSetBy = User
+
+	column 'Métriques annulées (source)'
+		dataType: int64
+		isHidden
+		lineageTag: 1f085477-0c8b-546d-8ca9-231d8ff96a53
+		summarizeBy: none
+		sourceColumn: nulled_metrics
+
+		annotation SummarizationSetBy = User
+
+	partition 'Collecte par ville' = m
+		mode: import
+		source =
+				let
+					Table_Gold = Gold{[Name = "fact_collection_city"]}[Data],
+					Colonnes = Table.SelectColumns(Table_Gold, {"ingestion_id", "city_id", "collection_status", "observation_valid", "rejected_rows", "nulled_metrics"})
+				in
+					Colonnes
+
+	annotation PBI_ResultType = Table
