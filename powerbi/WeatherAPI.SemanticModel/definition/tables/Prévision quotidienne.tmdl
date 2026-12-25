@@ -115,7 +115,8 @@ table 'Prévision quotidienne'
 				let
 					Table_Gold = Gold{[Name = "v_latest_forecast_daily"]}[Data],
 					Colonnes = Table.SelectColumns(Table_Gold, {"city_id", "target_local_date", "condition_label_fr", "temperature_min_c", "temperature_max_c", "chance_of_rain_pct", "precipitation_total_mm", "wind_max_kph", "sunrise_local", "sunset_local"}),
-					Types = Table.TransformColumnTypes(Colonnes, {{"target_local_date", type date}})
+					Soleil = Table.TransformColumns(Colonnes, List.Transform({"sunrise_local", "sunset_local"}, (nom) => {nom, each Time.ToText(Time.FromText(_, [Culture = "en-US"]), [Format = "HH:mm"]), type text})),
+					Types = Table.TransformColumnTypes(Soleil, {{"target_local_date", type date}})
 				in
 					Types
 

@@ -91,9 +91,10 @@ MEASURES = {
     "Pluie annoncée (moyenne)": ("rain", "sum(f.sum_probability) / sum(f.n)"), "Score de Brier": ("rain", "sum(f.sum_brier) / sum(f.n)"),
     "Collectes": ("coll", "count(*)"), "Collectes attendues": ("coll", "24 * count(distinct f.collected_date)"),
     "Dernière collecte (UTC)": ("coll", "strftime(max(f.collected_at_utc), '%d/%m %H:%M')"),
-    "Collectes sur 30 jours": ("coll", "count(*) filter (f.collected_at_utc > (select max(collected_at_utc) - interval 30 day from dim_collection)) / 720"),
+    "Collectes sur 30 jours": ("coll", "least(1, count(*) filter (f.collected_at_utc > (select max(collected_at_utc) - interval 30 day from dim_collection)) / 720)"),
     "Chemins inconnus (total)": ("coll", "coalesce(sum(f.unknown_path_count), 0)"),
-    "Collectes en échec": ("cc", "count(*) filter (f.collection_status in ('collection_failed', 'location_rejected'))"),
+    "Collectes en échec": ("cc", "count(*) filter (f.collection_status = 'collection_failed')"),
+    "Mauvaise ville renvoyée": ("cc", "count(*) filter (f.collection_status = 'location_rejected')"),
     "Réponses valides": ("cc", "count(*) filter (f.observation_valid > 0)"), "Lignes rejetées": ("cc", "coalesce(sum(f.rejected_rows), 0)"),
     "Métriques annulées": ("cc", "coalesce(sum(f.nulled_metrics), 0)"),
 }
@@ -102,7 +103,7 @@ GROUPS = {("Ville", "Ville"): "v.city_name", ("Calendrier", "Début du mois"): "
           ("Observation horaire", "Heure locale"): "f.local_hour", ("Calibration de la pluie", "Probabilité annoncée (dizaine)"): "f.probability_bin_pct",
           ("Météo actuelle", "Condition actuelle"): "f.label_fr", ("Météo actuelle", "Observée à (heure locale)"): "strftime(f.observed_local, '%d/%m %H:%M')",
           ("Prévision horaire", "Heure visée (locale)"): "strftime(f.target_local, '%Y-%m-%d %H:%M')", ("Prévision quotidienne", "Jour"): "cast(f.target_local_date as varchar)",
-          ("Prévision quotidienne", "Condition prévue"): "f.label_fr", ("Prévision quotidienne", "Lever du soleil"): "f.sunrise_local", ("Prévision quotidienne", "Coucher du soleil"): "f.sunset_local"}
+          ("Prévision quotidienne", "Condition prévue"): "f.label_fr", ("Prévision quotidienne", "Lever du soleil"): "strftime(strptime(f.sunrise_local, '%I:%M %p'), '%H:%M')", ("Prévision quotidienne", "Coucher du soleil"): "strftime(strptime(f.sunset_local, '%I:%M %p'), '%H:%M')"}
 
 
 def measure(name, groups):

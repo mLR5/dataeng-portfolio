@@ -19,13 +19,16 @@ table Collecte
 	measure 'Collectes sur 30 jours' =
 			VAR Fin = CALCULATE ( MAX ( 'Collecte'[Collectée à (UTC)] ), REMOVEFILTERS ( 'Calendrier' ) )
 			RETURN
-				DIVIDE (
-					CALCULATE (
-						COUNTROWS ( 'Collecte' ),
-						REMOVEFILTERS ( 'Calendrier' ),
-						'Collecte'[Collectée à (UTC)] > Fin - 30 && 'Collecte'[Collectée à (UTC)] <= Fin
-					),
-					30 * 24
+				MIN (
+					1,
+					DIVIDE (
+						CALCULATE (
+							COUNTROWS ( 'Collecte' ),
+							REMOVEFILTERS ( 'Calendrier' ),
+							'Collecte'[Collectée à (UTC)] > Fin - 30 && 'Collecte'[Collectée à (UTC)] <= Fin
+						),
+						30 * 24
+					)
 				)
 		formatString: 0.0 %
 		lineageTag: 559fad3d-ff17-5e32-b0a9-5fc9ead50ae7

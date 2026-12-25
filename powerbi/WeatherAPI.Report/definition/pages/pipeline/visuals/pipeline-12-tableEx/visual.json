@@ -67,6 +67,20 @@
                       "Entity": "Collecte par ville"
                     }
                   },
+                  "Property": "Mauvaise ville renvoyée"
+                }
+              },
+              "queryRef": "Collecte par ville.Mauvaise ville renvoyée",
+              "nativeQueryRef": "Mauvaise ville renvoyée"
+            },
+            {
+              "field": {
+                "Measure": {
+                  "Expression": {
+                    "SourceRef": {
+                      "Entity": "Collecte par ville"
+                    }
+                  },
                   "Property": "Lignes rejetées"
                 }
               },
@@ -399,6 +413,51 @@
                   "expr": {
                     "Literal": {
                       "Value": "'#191919'"
+                    }
+                  }
+                }
+              }
+            },
+            "titleWrap": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            }
+          }
+        }
+      ],
+      "subTitle": [
+        {
+          "properties": {
+            "show": {
+              "expr": {
+                "Literal": {
+                  "Value": "true"
+                }
+              }
+            },
+            "text": {
+              "expr": {
+                "Literal": {
+                  "Value": "'Avant le 19 octobre 2026, la requête « Londres » renvoyait une ville d''Argentine'"
+                }
+              }
+            },
+            "fontSize": {
+              "expr": {
+                "Literal": {
+                  "Value": "9D"
+                }
+              }
+            },
+            "fontColor": {
+              "solid": {
+                "color": {
+                  "expr": {
+                    "Literal": {
+                      "Value": "'#666666'"
                     }
                   }
                 }

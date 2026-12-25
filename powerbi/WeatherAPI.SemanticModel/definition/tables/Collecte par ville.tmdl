@@ -2,13 +2,23 @@
 table 'Collecte par ville'
 	lineageTag: fda2513f-7efa-524a-aabc-77818ecbc491
 
+	/// Collectes sans réponse exploitable pour la ville.
 	measure 'Collectes en échec' =
 			CALCULATE (
 				COUNTROWS ( 'Collecte par ville' ),
-				'Collecte par ville'[Statut] IN { "collection_failed", "location_rejected" }
+				'Collecte par ville'[Statut] = "collection_failed"
 			) + 0
 		formatString: #,0
 		lineageTag: 687bc79f-de06-5cf3-8698-ca2f61d1262a
+
+	/// Avant le 19 octobre 2026, la requête « Londres » renvoyait une ville d'Argentine : ces réponses sont rejetées.
+	measure 'Mauvaise ville renvoyée' =
+			CALCULATE (
+				COUNTROWS ( 'Collecte par ville' ),
+				'Collecte par ville'[Statut] = "location_rejected"
+			) + 0
+		formatString: #,0
+		lineageTag: 0fb1344e-e1e1-5c3a-a304-ecae8b0daeb8
 
 	/// Collectes avec une observation valide.
 	measure 'Réponses valides' = CALCULATE ( COUNTROWS ( 'Collecte par ville' ), 'Collecte par ville'[Observations valides] > 0 )
