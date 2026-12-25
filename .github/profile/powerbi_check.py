@@ -74,7 +74,7 @@ MEASURES = {
     "Température actuelle": ("now", "max(f.temperature_c)"), "Température ressentie": ("now", "max(f.feels_like_c)"),
     "Humidité actuelle": ("now", "max(f.humidity_pct)"), "Vent actuel": ("now", "max(f.wind_kph)"),
     "Rafales actuelles": ("now", "max(f.wind_gust_kph)"), "Indice UV": ("now", "max(f.uv_index)"), "Âge de l'observation (h)": ("now", AGE),
-    "État des données": ("now", f"case when {AGE} > 26 then 'En retard : ' else 'À jour : ' end || cast(round({AGE}) as integer) || ' h'"),
+    "État des données": ("now", f"case when {AGE} > 26 then 'En retard (' else 'À jour (' end || cast(round({AGE}) as integer) || ' h)'"),
     "Température prévue": ("hour", "avg(f.temperature_c)"), "Pluie prévue (probabilité)": ("hour", "avg(f.chance_of_rain_pct)"),
     "Minimum prévu": ("day", "min(f.temperature_min_c)"), "Maximum prévu": ("day", "max(f.temperature_max_c)"),
     "Risque de pluie du jour": ("day", "max(f.chance_of_rain_pct)"),

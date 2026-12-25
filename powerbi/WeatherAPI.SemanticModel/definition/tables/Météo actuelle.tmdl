@@ -38,8 +38,8 @@ table 'Météo actuelle'
 				SWITCH (
 					TRUE (),
 					ISBLANK ( Age ), "Aucune donnée",
-					Age > 26, "En retard : " & FORMAT ( Age, "0" ) & " h",
-					"À jour : " & FORMAT ( Age, "0" ) & " h"
+					Age > 26, "En retard (" & FORMAT ( Age, "0" ) & " h)",
+					"À jour (" & FORMAT ( Age, "0" ) & " h)"
 				)
 		lineageTag: 27066425-36e5-51f9-8640-66dcf0ee4a9d
 
